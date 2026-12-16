@@ -73,7 +73,7 @@ pub(crate) fn directive_kind(line: &str) -> Option<Directive> {
 }
 
 /// A directive line is continued with a trailing '\' (C preprocessor) or '&' (fypp)
-fn directive_continues(line: &str) -> bool {
+pub(crate) fn directive_continues(line: &str) -> bool {
     let line = line.trim_end();
     line.ends_with('\\') || line.ends_with('&')
 }

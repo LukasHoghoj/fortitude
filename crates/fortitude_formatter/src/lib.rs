@@ -1,5 +1,10 @@
+#[cfg(test)]
+mod branches;
 mod comments;
 mod continuation;
+// The prototype is only compared with the current formatter for now
+#[cfg(test)]
+mod engine;
 mod errors;
 mod labels;
 mod preprocessor;

@@ -1,0 +1,108 @@
+---
+source: crates/fortitude_formatter/src/engine.rs
+expression: differences
+---
+=== comments-column0.f90
+@@ -6,15 +6,15 @@
+ ! Comment in column 0
+-  subroutine foo(a)
+-    integer :: a
+-    ! An indented comment
++subroutine foo(a)
++integer :: a
++  ! An indented comment
+ !a = 2  (commented-out code)
+-    a = 1 ! trailing
+-    do while (a > 0) ! loop
++a = 1 ! trailing
++do while (a > 0) ! loop
+ !$omp critical
+-      a = a - 1
++a = a - 1
+ !$omp end critical
+-    end do
+-    print *, "a continued &
+-    &! string, not a comment"
+-  end subroutine foo
++end do
++print *, "a continued &
++! string, not a comment"
++end subroutine foo
+ end module m
+
+=== continuation-comments.f90
+@@ -7,3 +7,3 @@
+     b, &
+-    & c) ! trailing comment
++    c) ! trailing comment
+   a = b + c ! not continued &
+
+=== declarations-and-constructs.f90
+@@ -13,5 +13,5 @@
+   contains
+-    procedure (area_if), deferred :: area
++    procedure(area_if), deferred :: area
+     procedure, pass(self) :: move
+-    generic :: assignment (=) => assign_shape
++    generic :: assignment(=) => assign_shape
+     final :: cleanup
+@@ -75,3 +75,3 @@
+     return
+-    entry move2 (self)
++    entry move2(self)
+   end subroutine move
+
+=== deferred-binding.f90
+@@ -3,3 +3,3 @@
+   contains
+-    procedure (bar_impl), deferred :: bar
++    procedure(bar_impl), deferred :: bar
+   end type
+
+=== derived-type-variable-declarations.f90
+@@ -16,3 +16,3 @@
+     generic, pass :: binding_name => method_name, method_name2
+-    generic, private :: assignment (=) => assign_method
++    generic, private :: assignment(=) => assign_method
+     generic, private :: operator(+) => add_method
+@@ -22,3 +22,3 @@
+ 
+-  type, abstract :: matrix (k, d)
++  type, abstract :: matrix(k, d)
+     integer, kind :: k = kind(0.0)
+
+=== interface-assignment.f90
+@@ -1,3 +1,3 @@
+-interface assignment (=)
++interface assignment(=)
+   module procedure int_equals_char
+-end interface assignment (=)
++end interface assignment(=)
+
+=== keyword-spellings.f90
+@@ -50,3 +50,3 @@
+     end select
+-    selectcase(y)
++    selectcase (y)
+     case (1)
+@@ -97,3 +97,3 @@
+     end select
+-    selecttype(ptr)
++    selecttype (ptr)
+     type is (point_3d) ! only trigger for 3d
+
+=== statements.f90
+@@ -82,3 +82,3 @@
+   if (n > 0) i = 1; j = 2 ! two statements
+-  x = 1; y = 2
++  x = 1; y = 2;
+   goto 10
+
+=== use-operator-and-assignment.f90
+@@ -1,4 +1,4 @@
+ module test
+-  use other, only: operator(==), assignment (=)
+-  public :: assignment (=)
++  use other, only: operator(==), assignment(=)
++  public :: assignment(=)
+   private operator(==)
