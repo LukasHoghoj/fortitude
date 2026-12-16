@@ -179,6 +179,14 @@ Status: all but step 5 are done, and the old formatter is removed. Formatting a
 few lines of a large file now takes little longer than parsing it, so step 5 is
 what makes it depend on the size of the range.
 
+Step 5 is postponed until there is a need for it. The language server only stores
+the text of a document, so it would have to keep a tree and update it with each
+edit. Parsing takes about 0.8 s for 91,000 lines, which is hardly noticeable for
+files of a common size. It becomes worthwhile when formatting while typing, or if
+the linter uses the same tree. It only concerns the tree of the whole source: the
+variants of a source whose branches are parsed individually are still parsed from
+scratch, see the open questions.
+
 ## Findings
 
 - The bodies of `else`, `case`, `elsewhere`, ... are within the nodes of these
