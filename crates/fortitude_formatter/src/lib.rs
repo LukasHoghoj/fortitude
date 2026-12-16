@@ -690,6 +690,7 @@ mod test {
     #[test_case(Path::new("procedure-arguments.f90"), 60, false, false)]
     #[test_case(Path::new("keyword-spellings.f90"), 100, false, false)]
     #[test_case(Path::new("obsolete-forms.f90"), 100, false, false)]
+    #[test_case(Path::new("text-without-nodes.f90"), 100, false, false)]
     #[test_case(Path::new("continuation-comments.f90"), 100, false, false)]
     #[test_case(Path::new("continuation-comments.f90"), 40, false, false)]
     #[test_case(Path::new("line-length.f90"), 40, false, false)]

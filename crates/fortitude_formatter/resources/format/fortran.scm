@@ -683,6 +683,12 @@ _ @append_antispace
 
 ; 'character c*4': the length has no node of its own
 (character_length) @leaf
+; nor do the name in '.plus.' and the letters in 'implicit real (a-z)'
+(user_defined_operator) @leaf
+(implicit_range) @leaf
+; User-defined operators have spaces like '.and.' and '.not.'
+(user_defined_operator) @append_space
+(_ left: (_) operator: (user_defined_operator) @prepend_space)
 
 ; A parse error ending a line (e.g. invalid code) is not merged with the next
 ; line (lines consisting only of errors are kept as they are, see errors.rs)
