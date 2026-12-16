@@ -1,13 +1,11 @@
-# Formatter engine redesign
+# Formatter engine
 
-The formatter currently runs topiary on the text and patches its output with
-text-level passes: continuation lines are joined and restored, comments and
-error lines are hidden behind markers, long lines are broken by re-parsing the
-whole file repeatedly, and range formatting formats slices (wrapped in a fake
-module) and diffs the result. This is slow on large files and hard to extend.
+The formatter runs tree-sitter queries (`fortran.scm`, `wrap.scm`) directly on a
+single syntax tree, and only changes the whitespace between its tokens.
 
-The goal is our own engine that runs the existing tree-sitter queries
-(`fortran.scm`, `wrap.scm`) directly on a single syntax tree.
+It replaces a formatter that ran topiary on the text and patched its output with
+text-level passes. That was slow on large files and hard to extend, which is what
+the comparisons with topiary and "the current formatter" below refer to.
 
 ## Goals
 
@@ -177,13 +175,9 @@ code after a conditional is indented as following its first branch.
 5. Reuse the language server's tree, with incremental re-parsing.
 6. Remove topiary and the text passes it needed.
 
-Status: steps 1 to 3 are done (`engine.rs`, `branches.rs`, `wrap.rs` and
-`engine.scm`, only built for tests), apart from the strings under
-[open questions](#open-questions). All differences to the current output are in
-the `engine-differences` and `engine-wrapping-differences` snapshots.
-
-The new engine sits next to the current one until it matches it. Every
-difference in output is checked to be a bug in one of them.
+Status: all but step 5 are done, and the old formatter is removed. Formatting a
+few lines of a large file now takes little longer than parsing it, so step 5 is
+what makes it depend on the size of the range.
 
 ## Findings
 
@@ -198,9 +192,6 @@ difference in output is checked to be a bug in one of them.
 
 ## Open questions
 
-- A string continued without a `&` at the start of the next line
-  (`comments-column0.f90`) isn't in the grammar, and becomes an `ERROR` node
-  around the rest of the file, which is then left unformatted.
 - Each variant is parsed from scratch. As the text is the same and only the
   included ranges differ, the tree of the previous variant (or the given tree)
   can be passed to the parser as the old tree, without any `Tree::edit`.
@@ -208,6 +199,13 @@ difference in output is checked to be a bug in one of them.
   saves is to be measured, as nodes with errors aren't reused.
 
 ## Decided differences
+
+- Formatted ranges are indented as in the formatted file, in the width of the
+  settings. The old formatter matched the indentation of the code before them.
+- A string continued without a `&` at the start of the next line isn't in the
+  grammar. If the source has errors, it is parsed with the `&` and the line break
+  replaced by blanks, which keeps all positions. The string itself is kept, where
+  the old formatter added the `&`.
 
 - No blank before the `(` in `assignment(=)`, `procedure(x), deferred`,
   `matrix(k, d)` and `entry f(x)`. Topiary's rules for names and `=` added one.

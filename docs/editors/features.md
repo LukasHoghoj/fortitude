@@ -70,15 +70,12 @@ how fix safety works.
     [`format.preview`](settings.md#format_preview) editor setting.
 
 The server can format whole documents, or only the selected lines. When formatting a
-selection, it is widened to the whole statements on the selected lines. These are indented
-like the code before them, whether or not that code is formatted: their indentation is that of
-the last statement before the selection, plus the nesting the formatter adds, in the
-indentation width the file already uses. A selection in a module indented by 4 spaces is then
-indented by 4 spaces, even if the formatter is set to indent by 2.
+selection, it is widened to the whole statements on the selected lines. These are formatted as
+they are when formatting the whole document. If the code around them is indented differently,
+set [`indent-width`](../settings.md#format_indent-width) to match it.
 
-The other formatter settings, and the [`indent-width`](../settings.md#format_indent-width) used
-when formatting whole documents, are taken from the `[format]` section of your configuration
-file, so the indentation options of your editor are ignored.
+The formatter settings are taken from the `[format]` section of your configuration file, so the
+indentation options of your editor are ignored.
 
 For example, to format Fortran files on save in VS Code, add the following to your
 `settings.json`:

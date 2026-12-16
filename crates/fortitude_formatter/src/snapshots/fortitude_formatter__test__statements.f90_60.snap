@@ -1,7 +1,6 @@
 ---
 source: crates/fortitude_formatter/src/lib.rs
 expression: formatted
-snapshot_kind: text
 ---
 subroutine foo(a, n)
   integer, allocatable :: a(:)
@@ -85,7 +84,7 @@ subroutine foo(a, n)
   end block
   do i = 1, n; a(i) = 0; end do
   if (n > 0) i = 1; j = 2 ! two statements
-  x = 1; y = 2
+  x = 1; y = 2;
   goto 10
   10 continue
   call bar(a) ! bar

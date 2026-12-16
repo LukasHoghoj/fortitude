@@ -8,16 +8,27 @@
 //! The query only runs once for a statement. Where lines start and end follows
 //! from the texts of the tokens and of the gaps between them.
 
-use std::{borrow::Cow, collections::HashMap, ops::Range};
+use std::{borrow::Cow, collections::HashMap, ops::Range, sync::LazyLock};
 
 use fortitude_linter::settings::FormatSettings;
-use tree_sitter::{Node, QueryCursor, StreamingIterator, Tree};
+use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, Tree};
 
 use crate::{
-    continuation::scan_line,
+    lines::scan_line,
     split::{find_blank_split, find_string_split, split_comment},
-    wrap_query,
 };
+
+/// The query for breaking long lines, which is only built once
+fn wrap_query() -> &'static Query {
+    static QUERY: LazyLock<Query> = LazyLock::new(|| {
+        Query::new(
+            &tree_sitter_fortran::LANGUAGE.into(),
+            include_str!("../resources/format/wrap.scm"),
+        )
+        .expect("building wrap query")
+    });
+    &QUERY
+}
 
 /// The tokens of a statement (or of several ones on a line separated by ';'),
 /// with any lines it is continued on. `gaps[i]` is before `texts[i]`. Line breaks

@@ -313,8 +313,8 @@ fn format_range_to_stdout() -> anyhow::Result<()> {
     let test_file = tempdir.path().join("test.f90");
     fs::write(&test_file, RANGE_SOURCE)?;
 
-    // Only line 4 is formatted, and indented by 4 like the code before it
-    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--range", "4", "test.f90"]), @r"
+    // Only line 4 is formatted
+    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--indent", "4", "--range", "4", "test.f90"]), @r"
     success: true
     exit_code: 0
     ----- stdout -----
@@ -337,7 +337,7 @@ fn format_range_in_place() -> anyhow::Result<()> {
     let test_file = tempdir.path().join("test.f90");
     fs::write(&test_file, RANGE_SOURCE)?;
 
-    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--in-place", "--range", "4-6", "test.f90"]), @r"
+    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--indent", "4", "--in-place", "--range", "4-6", "test.f90"]), @r"
     success: true
     exit_code: 0
     ----- stdout -----
@@ -365,9 +365,8 @@ fn format_several_ranges() -> anyhow::Result<()> {
     let test_file = tempdir.path().join("test.f90");
     fs::write(&test_file, RANGE_SOURCE)?;
 
-    // Lines 4 and 6 are formatted, but not line 5 between them, so line 6 is
-    // indented like line 5
-    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--range", "6", "--range", "4", "test.f90"]), @r"
+    // Lines 4 and 6 are formatted, but not line 5 between them
+    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--indent", "4", "--range", "6", "--range", "4", "test.f90"]), @r"
     success: true
     exit_code: 0
     ----- stdout -----
@@ -376,7 +375,7 @@ fn format_several_ranges() -> anyhow::Result<()> {
         do i = 1, 3
             print *, i
           end do
-          x = 1
+        x = 1
     end program p
 
     ----- stderr -----
@@ -457,7 +456,7 @@ fn format_stdin() -> anyhow::Result<()> {
 #[test]
 fn format_stdin_range() -> anyhow::Result<()> {
     let tempdir = TempDir::new()?;
-    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--range", "4", "-"]).pass_stdin(RANGE_SOURCE), @r"
+    assert_cmd_snapshot!(format_command(&tempdir)?.args(["--indent", "4", "--range", "4", "-"]).pass_stdin(RANGE_SOURCE), @r"
     success: true
     exit_code: 0
     ----- stdout -----

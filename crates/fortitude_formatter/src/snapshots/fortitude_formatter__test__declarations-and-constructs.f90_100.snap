@@ -1,7 +1,6 @@
 ---
 source: crates/fortitude_formatter/src/lib.rs
 expression: formatted
-snapshot_kind: text
 ---
 module broad_mod
   use iso_fortran_env, only: real64, int32 => int32
@@ -16,9 +15,9 @@ module broad_mod
   type, abstract :: shape_t
     real(dp) :: x
   contains
-    procedure (area_if), deferred :: area
+    procedure(area_if), deferred :: area
     procedure, pass(self) :: move
-    generic :: assignment (=) => assign_shape
+    generic :: assignment(=) => assign_shape
     final :: cleanup
   end type shape_t
   type, extends(shape_t) :: circle_t
@@ -78,7 +77,7 @@ contains
       p = q
     end associate
     return
-    entry move2 (self)
+    entry move2(self)
   end subroutine move
   impure elemental subroutine cleanup(self)
     type(shape_t), intent(inout) :: self

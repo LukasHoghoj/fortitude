@@ -1,15 +1,9 @@
-//! Splitting of string literals and comment lines exceeding the line length.
+//! Where to split strings, comments, and lines at blanks.
 
-use crate::continuation::scan_line;
+use crate::lines::scan_line;
 
 fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
-}
-
-/// Whether the code of `line` ends with a continuation '&'
-fn is_continued(line: &str, in_string: Option<char>) -> bool {
-    let scan = scan_line(line, in_string);
-    scan.open_string.is_some() || line[..scan.code_end].trim_end().ends_with('&')
 }
 
 /// For each byte of `line`, the delimiter of the string literal it is part of
@@ -76,30 +70,6 @@ pub(crate) fn find_string_split(
     best
 }
 
-/// Split string literals of lines exceeding `line_length`, using character
-/// context continuation, which leaves the value of the string unchanged.
-pub(crate) fn split_long_strings(lines: &mut Vec<String>, line_length: usize, indent: usize) {
-    let mut in_string = None;
-    let mut continued = false;
-    let mut i = 0;
-    while i < lines.len() {
-        let line = &lines[i];
-        if line.len() > line_length
-            && let Some(pos) = find_string_split(line, line_length.saturating_sub(1), in_string)
-        {
-            // The first line of a statement opens a new level of indentation
-            let next_indent = indent_of(line) + if continued { 0 } else { indent };
-            let rest = format!("{}&{}", " ".repeat(next_indent), &line[pos..]);
-            lines[i].truncate(pos);
-            lines[i].push('&');
-            lines.insert(i + 1, rest);
-        }
-        continued = is_continued(&lines[i], in_string);
-        in_string = scan_line(&lines[i], in_string).open_string;
-        i += 1;
-    }
-}
-
 /// Find the last blank outside of string literals and comments at which
 /// `line` can be broken, so that the first part followed by ' &' is not longer
 /// than `line_length`. The part after the break must contain code, and the
@@ -132,61 +102,6 @@ pub(crate) fn find_blank_split(
             && !code[pos..].trim().is_empty()
             && allowed(pos)
     })
-}
-
-/// A range of columns `start..end` of line `row` that must not be split
-#[derive(Debug, Clone, PartialEq)]
-pub(crate) struct NoSplit {
-    pub row: usize,
-    pub start: usize,
-    pub end: usize,
-}
-
-/// Break lines exceeding `line_length` at blanks outside of string literals
-/// and comments, as a last resort if the syntax gives no better place. Lines
-/// aren't broken at blanks within or directly next to the `no_split` ranges,
-/// which refer to the lines as they are passed in.
-pub(crate) fn split_at_blanks(
-    lines: &mut Vec<String>,
-    line_length: usize,
-    indent: usize,
-    no_split: &[NoSplit],
-) {
-    // For each line, the row it comes from, and what to add to its columns to
-    // get the columns of that row
-    let mut origins: Vec<(usize, isize)> = (0..lines.len()).map(|row| (row, 0)).collect();
-    let mut in_string = None;
-    let mut continued = false;
-    let mut i = 0;
-    while i < lines.len() {
-        let line = &lines[i];
-        let (row, offset) = origins[i];
-        let allowed = |pos: usize| {
-            let col = pos as isize + offset;
-            !no_split
-                .iter()
-                .any(|ns| ns.row == row && ns.start as isize <= col + 1 && col <= ns.end as isize)
-        };
-        let is_comment = in_string.is_none() && line.trim_start().starts_with('!');
-        if line.len() > line_length
-            && !is_comment
-            && let Some(pos) = find_blank_split(line, line_length, in_string, allowed)
-        {
-            // The first line of a statement opens a new level of indentation
-            let next_indent = indent_of(line) + if continued { 0 } else { indent };
-            let rest = line[pos..].trim_start();
-            let rest_start = line.len() - rest.len();
-            let rest = format!("{}{}", " ".repeat(next_indent), rest);
-            let first = format!("{} &", lines[i][..pos].trim_end());
-            lines[i] = first;
-            lines.insert(i + 1, rest);
-            let rest_offset = offset + rest_start as isize - next_indent as isize;
-            origins.insert(i + 1, (row, rest_offset));
-        }
-        continued = is_continued(&lines[i], in_string);
-        in_string = scan_line(&lines[i], in_string).open_string;
-        i += 1;
-    }
 }
 
 /// Comments that must not be wrapped: compiler and OpenMP/OpenACC directives
@@ -261,149 +176,47 @@ pub(crate) fn split_comment(line: &str, line_length: usize) -> Option<Vec<String
     )
 }
 
-/// Wrap comment lines exceeding `line_length`
-pub(crate) fn split_long_comments(lines: &mut Vec<String>, line_length: usize) {
-    let mut in_string = None;
-    let mut i = 0;
-    while i < lines.len() {
-        let line = &lines[i];
-        if in_string.is_none()
-            && line.trim_start().starts_with('!')
-            && line.len() > line_length
-            && let Some(parts) = split_comment(line, line_length)
-        {
-            let n = parts.len();
-            lines.splice(i..=i, parts);
-            i += n;
-            continue;
-        }
-        in_string = scan_line(&lines[i], in_string).open_string;
-        i += 1;
-    }
-}
-
 #[cfg(test)]
-mod test {
-    use super::*;
+mod tests {
+    use super::{find_blank_split, find_string_split, split_comment};
 
     #[test]
-    fn split_string() {
-        let mut lines = vec![
-            r#"  print *, "short", "this one has a bang! and ""escaped quotes"" intact", 42"#
-                .to_string(),
-        ];
-        split_long_strings(&mut lines, 50, 2);
+    fn string_split() {
+        let line =
+            r#"  print *, "short", "this one has a bang! and ""escaped quotes"" intact", 42"#;
+        let pos = find_string_split(line, 49, None).unwrap();
         assert_eq!(
-            lines,
-            [
-                r#"  print *, "short", "this one has a bang! &"#,
-                r#"    &and ""escaped quotes"" intact", 42"#,
-            ]
+            &line[..pos],
+            r#"  print *, "short", "this one has a bang! "#
+        );
+        // Not between the two quotes of an escaped one
+        assert_eq!(find_string_split(r#"x = "a""""b""#, 8, None), None);
+        assert_eq!(
+            find_string_split("a_long_name = other_name", 12, None),
+            None
         );
     }
 
     #[test]
-    fn split_string_without_spaces() {
-        let mut lines = vec![
-            "  call log(&".to_string(),
-            "    \"averyveryveryveryverylongwordwithoutanyspacesinsideatall\")".to_string(),
-        ];
-        split_long_strings(&mut lines, 40, 2);
+    fn blank_split() {
+        let line = "  a = b + 'c d e' ! f g";
+        assert_eq!(find_blank_split(line, 20, None, |_| true), Some(9));
+        assert_eq!(find_blank_split(line, 20, None, |pos| pos < 9), Some(7));
+        assert_eq!(find_blank_split("a = 1; b = 2", 9, None, |_| true), Some(3));
+    }
+
+    #[test]
+    fn comment_split() {
         assert_eq!(
-            lines,
-            [
-                "  call log(&",
-                "    \"averyveryveryveryverylongwordwitho&",
-                "    &utanyspacesinsideatall\")",
-            ]
+            split_comment("  !> some words to be wrapped", 20).unwrap(),
+            ["  !> some words to", "  !> be wrapped"]
         );
-    }
-
-    #[test]
-    fn no_split_outside_strings() {
-        let mut lines = vec!["  x = 1 ! \"a comment that is long enough to be split\"".to_string()];
-        split_long_strings(&mut lines, 20, 2);
-        assert_eq!(lines.len(), 1);
-    }
-
-    #[test]
-    fn no_split_ranges() {
-        // Not within or next to 'if (a .and. b)', in a line that is split twice
-        let mut lines = vec!["  if (a .and. b) call foo(first, second, third, fourth)".to_string()];
-        let no_split = [NoSplit {
-            row: 0,
-            start: 5,
-            end: 16,
-        }];
-        split_at_blanks(&mut lines, 30, 2, &no_split);
-        assert_eq!(
-            lines,
-            [
-                "  if (a .and. b) call &",
-                "    foo(first, second, &",
-                "    third, fourth)",
-            ]
-        );
-    }
-
-    #[test]
-    fn split_blanks() {
-        let mut lines = vec![
-            "  print *, 'a string with blanks', 'another one', x == y".to_string(),
-            "  call foo(first, second, & ! comment".to_string(),
-            "    third)".to_string(),
-        ];
-        split_at_blanks(&mut lines, 30, 2, &[]);
-        assert_eq!(
-            lines,
-            [
-                "  print *, &",
-                "    'a string with blanks', &",
-                "    'another one', x == y",
-                "  call foo(first, &",
-                "    second, & ! comment",
-                "    third)",
-            ]
-        );
-    }
-
-    #[test]
-    fn split_comments() {
-        let mut lines = vec![
-            "  ! a long indented comment line that is wider than the line limit".to_string(),
-            "!> Doxygen documentation for the subroutine that needs wrapping too.".to_string(),
-            "!no space after the marker but still a long comment to be wrapped".to_string(),
-            "!DIR$ ATTRIBUTES FORCEINLINE :: some_extremely_long_routine_name_x".to_string(),
-            "!$omp parallel do private(some_extremely_long_variable_name, another_one)".to_string(),
-            "! allow(line-too-long) because the following line is really very long".to_string(),
-            format!("! {}", "x".repeat(70)),
-        ];
-        split_long_comments(&mut lines, 60);
-        assert_eq!(
-            lines,
-            [
-                "  ! a long indented comment line that is wider than the line",
-                "  ! limit",
-                "!> Doxygen documentation for the subroutine that needs",
-                "!> wrapping too.",
-                "!no space after the marker but still a long comment to be",
-                "! wrapped",
-                "!DIR$ ATTRIBUTES FORCEINLINE :: some_extremely_long_routine_name_x",
-                "!$omp parallel do private(some_extremely_long_variable_name, another_one)",
-                "! allow(line-too-long) because the following line is really very long",
-                &format!("! {}", "x".repeat(70)),
-            ]
-        );
-    }
-
-    #[test]
-    fn no_comment_split_in_continued_string() {
-        let mut lines = vec![
-            "  print *, \"abc &".to_string(),
-            "  &! this is not a comment but part of the string and long\"".to_string(),
-        ];
-        let expected = lines.clone();
-        split_long_comments(&mut lines, 30);
-        assert_eq!(lines, expected);
+        for kept in [
+            "!$omp parallel do private(i, j)",
+            "! allow(C001, C002, C003)",
+            "!averyveryverylongword",
+        ] {
+            assert_eq!(split_comment(kept, 20), None);
+        }
     }
 }

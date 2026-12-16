@@ -1,11 +1,11 @@
 ---
-source: crates/fortitude_linter/src/format.rs
+source: crates/fortitude_formatter/src/lib.rs
 expression: string
 ---
 program test
   type foo
   contains
-    procedure (bar_impl), deferred :: bar
+    procedure(bar_impl), deferred :: bar
   end type
   abstract interface
     subroutine bar_impl

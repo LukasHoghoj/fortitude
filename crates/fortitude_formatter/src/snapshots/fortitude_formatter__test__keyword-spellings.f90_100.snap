@@ -1,7 +1,6 @@
 ---
 source: crates/fortitude_formatter/src/lib.rs
 expression: formatted
-snapshot_kind: text
 ---
 integer function f(x) result(y)
   integer, intent(in) :: x
@@ -53,7 +52,7 @@ contains
     case default
       print *, y
     end select
-    selectcase(y)
+    selectcase (y)
     case (1)
       f1 = y
     case default
@@ -100,7 +99,7 @@ contains
     class is (point_2d) ! should trigger for either
       print *, ptr%x, ptr%y
     end select
-    selecttype(ptr)
+    selecttype (ptr)
     type is (point_3d) ! only trigger for 3d
       print *, ptr%x, ptr%y, ptr%z
     endselect
