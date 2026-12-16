@@ -309,14 +309,15 @@ fn no_split_ranges(lines: &[String], line_length: usize) -> Vec<NoSplit> {
     while let Some(m) = matches.next() {
         for qc in m.captures.iter().filter(|qc| qc.index == i_no_split) {
             let (start, end) = (qc.node.start_position(), qc.node.end_position());
-            for row in start.row..=end.row {
+            let rows = lines.iter().enumerate();
+            for (row, line) in rows.take(end.row + 1).skip(start.row) {
                 ranges.push(NoSplit {
                     row,
                     start: if row == start.row { start.column } else { 0 },
                     end: if row == end.row {
                         end.column
                     } else {
-                        lines[row].len()
+                        line.len()
                     },
                 });
             }

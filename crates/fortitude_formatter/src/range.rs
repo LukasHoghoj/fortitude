@@ -532,10 +532,12 @@ impl<'a> Reindent<'a> {
             Some(indent) => format!("{}{}", " ".repeat(indent), text.trim_start()),
             None => text.to_string(),
         };
-        if self.col0_labels && self.statement_start[line] == line && !self.in_string[line] {
-            if let Some(moved) = label_to_column0(&text) {
-                return moved;
-            }
+        if self.col0_labels
+            && self.statement_start[line] == line
+            && !self.in_string[line]
+            && let Some(moved) = label_to_column0(&text)
+        {
+            return moved;
         }
         text
     }
@@ -744,6 +746,8 @@ fn continuation(lines: &[&str]) -> Vec<Continuation> {
 }
 
 #[cfg(test)]
+// The line ranges to format are often a single one
+#[expect(clippy::single_range_in_vec_init)]
 mod tests {
     use fortitude_linter::settings::{FormatSettings, PreviewMode};
 
