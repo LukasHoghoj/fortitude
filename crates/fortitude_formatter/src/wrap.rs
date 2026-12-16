@@ -38,6 +38,9 @@ pub(crate) struct Statement<'a, 's> {
     pub(crate) gaps: &'a mut [Cow<'s, str>],
     /// Where the tokens are in the source
     pub(crate) ranges: Vec<Range<usize>>,
+    /// Whether the lines the statement is continued on are kept, all with the same
+    /// indentation
+    pub(crate) keeps_breaks: bool,
     /// The indentation of the trailing comment on a line of its own, if the last
     /// token is a comment, which isn't followed by code
     pub(crate) trailing_comment: Option<usize>,
@@ -133,20 +136,28 @@ impl Statement<'_, '_> {
         self.texts.len() - usize::from(self.trailing_comment.is_some())
     }
 
-    /// The lines without the trailing comment
+    /// The lines without their comments: breaking the code of a line doesn't make
+    /// the comment after it fit
     fn lines(&self) -> Lines {
         let mut lines = Lines {
             lines: vec![String::new()],
             tokens: Vec::with_capacity(self.code_len()),
         };
         for i in 0..self.code_len() {
-            let gap = &self.gaps[i];
-            lines.push(match i {
-                0 => gap.rsplit('\n').next().unwrap_or_default(),
-                _ => gap,
+            let gap = match i {
+                0 => self.gaps[i].rsplit('\n').next().unwrap_or_default(),
+                _ => &self.gaps[i],
+            };
+            let is_comment = self.texts[i].starts_with('!');
+            lines.push(if is_comment {
+                gap.trim_end_matches(' ')
+            } else {
+                gap
             });
             let start = lines.end();
-            lines.push(&self.texts[i]);
+            if !is_comment {
+                lines.push(&self.texts[i]);
+            }
             lines.tokens.push((start, lines.end()));
         }
         lines
@@ -264,8 +275,13 @@ impl Statement<'_, '_> {
         let lines = self.lines();
         let rows =
             |(first, last): (usize, usize)| (lines.tokens[first].0.row, lines.tokens[last].1.row);
-        let next_indent =
-            |br: &Break| lines.indent(lines.tokens[br.tokens.0].0.row) + settings.indent_width;
+        let next_indent = |br: &Break| {
+            let row = match self.keeps_breaks {
+                true => 0,
+                false => lines.tokens[br.tokens.0].0.row,
+            };
+            lines.indent(row) + settings.indent_width
+        };
 
         let fits = |node: &Breakable, br: &Break| {
             let (start, end) = rows(node.tokens);

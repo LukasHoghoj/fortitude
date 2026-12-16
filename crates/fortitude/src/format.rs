@@ -13,6 +13,7 @@ use crate::resolve;
 use crate::stdin::read_from_stdin;
 
 use anyhow::Result;
+use log::debug;
 
 /// Run the formatter over a whole project
 ///
@@ -83,6 +84,7 @@ risks."
     let mut stdout = BufWriter::new(std::io::stdout());
 
     for file in &files {
+        debug!("Formatting {}", file.display());
         let result = if cli.in_place {
             format_file_in_place(file, &settings.format, lines).map(|was_changed| {
                 if was_changed {

@@ -4,8 +4,7 @@ expression: formatted
 ---
 subroutine foo(a, b, c)
   integer :: a, b, c
-  integer :: &
-    var_a, & ! This is one variable
+  integer :: var_a, & ! This is one variable
     var_b ! This is another variable
   call bar(a, & ! the first argument
     ! a comment line between continuation lines

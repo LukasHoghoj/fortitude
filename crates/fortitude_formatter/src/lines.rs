@@ -178,6 +178,23 @@ pub(crate) fn join_invalid_strings(source: &str) -> Option<String> {
     joined.then_some(result)
 }
 
+/// Whether a source with parse errors is in fixed form: it has a line with only
+/// a 'C' in the first column, or one followed by a word, as in 'C Comment'. In free
+/// form, a statement can't start like that.
+pub(crate) fn is_fixed_form(source: &str) -> bool {
+    let mut continued = false;
+    source.lines().any(|line| {
+        let is_comment = !continued
+            && line.strip_prefix(['C', 'c']).is_some_and(|rest| {
+                let text = rest.trim_start();
+                text.is_empty()
+                    || (text.len() < rest.len() && text.starts_with(char::is_alphanumeric))
+            });
+        continued = line.trim_end().ends_with('&');
+        is_comment
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{continued_lines, join_invalid_strings, scan_line};

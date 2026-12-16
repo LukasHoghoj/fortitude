@@ -12,11 +12,12 @@
 use std::{borrow::Cow, collections::HashMap, ops::Range, sync::LazyLock};
 
 use fortitude_linter::settings::FormatSettings;
+use log::debug;
 use tree_sitter::{Node, Parser, Query, QueryCursor, StreamingIterator, Tree};
 
 use crate::{
     branches::{Branches, Chunk, Variant, directive_end, parse_variant},
-    lines::join_invalid_strings,
+    lines::{is_fixed_form, join_invalid_strings},
     preprocessor::{Directive, directive_kind},
     wrap::Statement,
 };
@@ -283,7 +284,11 @@ impl Tokenizer<'_> {
             // Errors may include the line break
             let text = &self.source[part.clone()];
             let start = part.start + (text.len() - text.trim_start().len());
-            let text = text.trim();
+            // The blanks at the end of '1H ' are part of it
+            let text = match node.kind() {
+                "hollerith_constant" => text.trim_start(),
+                _ => text.trim(),
+            };
             if text.is_empty() || text == "&" {
                 continue;
             }
@@ -394,6 +399,10 @@ pub(crate) fn format_tree(
     let mut tree = tree.clone();
     let mut branches = None;
     if tree.root_node().has_error() {
+        if is_fixed_form(source) {
+            debug!("Not formatting source in fixed form");
+            return vec![];
+        }
         // Only used to parse, the tokens are those of the source
         let joined = join_invalid_strings(source);
         if let Some(joined) = &joined {
@@ -693,6 +702,7 @@ fn layout(
                 gaps: &mut gaps[start..end],
                 ranges: statement.iter().map(|token| token.range.clone()).collect(),
                 // After e.g. 'then', that is the indentation of the body
+                keeps_breaks: kept[start],
                 trailing_comment: (end - start > 1 && tokens[end - 1].kind == TokenKind::Comment)
                     .then(|| tokens[end - 1].level * settings.indent_width),
             }
@@ -977,6 +987,83 @@ end module m
     fn line_endings_kept() {
         let formatted = format("program p\r\nx=1\r\n\r\n\r\n\r\nend program");
         assert_eq!(formatted, "program p\r\n  x = 1\r\n\r\nend program\r\n");
+    }
+
+    /// The blanks at the end of a Hollerith constant are part of it
+    #[test]
+    fn hollerith_constants_kept() {
+        let source = "\
+program p
+write (*, 10) n
+10 format (1H ,5HN  = ,I4,3H   )
+end program p
+";
+        assert_snapshot!(format(source), @"
+        program p
+          write(*, 10) n
+          10 format(1H , 5HN  = , I4, 3H   )
+        end program p
+        ");
+    }
+
+    /// It can't be parsed, and blanks have another meaning in it
+    #[test]
+    fn fixed_form_unchanged() {
+        let source = "\
+C
+C  Print the data, i.e. all of it.
+C
+      SUBROUTINE PRT(N)
+      WRITE(*,10) N,
+     &            N
+   10 FORMAT(1H ,I4)
+      END
+";
+        assert_eq!(format(source), source);
+    }
+
+    #[test]
+    fn not_before_continued_bracket() {
+        let source = "program p\na = .not. &\n  & (b .and. c)\nend program p\n";
+        assert_snapshot!(format(source), @"
+        program p
+          a = .not. (b .and. c)
+        end program p
+        ");
+    }
+
+    /// Breaking the code wouldn't make the comment fit
+    #[test]
+    fn long_comments_on_continued_lines() {
+        let source = "\
+program p
+integer, allocatable :: &
+first(:), & ! a comment which is too long to fit on the line
+second(:) ! short
+x = call_me(argument_one, argument_two, (argument_three), other(1, 2)) + & ! why
+y
+end program p
+";
+        let settings = FormatSettings {
+            line_length: 40,
+            ..FormatSettings::default()
+        };
+        let formatted = format_with(source, &settings);
+        assert_eq!(format_with(&formatted, &settings), formatted);
+        assert_snapshot!(formatted, @"
+        program p
+          integer, allocatable :: &
+            first(:), & ! a comment which is too long to fit on the line
+            second(:) ! short
+          x = call_me( &
+            argument_one, &
+            argument_two, &
+            (argument_three), &
+            other(1, 2)) &
+            + & ! why
+            y
+        end program p
+        ");
     }
 
     #[test]

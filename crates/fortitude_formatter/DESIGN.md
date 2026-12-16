@@ -219,3 +219,7 @@ what makes it depend on the size of the range.
 - The trailing comment of a statement with comments on its continued lines is also
   moved if the line is too long.
 - `include` lines are never broken, as they can't be continued.
+- Comments on continued lines don't count towards the line length, as breaking
+  the code before them doesn't make them fit.
+- A source in fixed form isn't changed, whatever its extension. It is recognised
+  by having parse errors and `C` comment lines.

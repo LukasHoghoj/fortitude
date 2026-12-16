@@ -13,6 +13,7 @@ license = { workspace = true }
 [dependencies]
 fortitude_linter = { workspace = true }
 
+log = { workspace = true }
 tree-sitter.workspace = true
 tree-sitter-fortran = { workspace = true }
 

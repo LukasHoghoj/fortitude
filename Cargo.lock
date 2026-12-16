@@ -954,6 +954,7 @@ dependencies = [
  "fortitude_linter",
  "insta",
  "lazy-regex",
+ "log",
  "similar 3.1.1",
  "test-case",
  "tree-sitter",
