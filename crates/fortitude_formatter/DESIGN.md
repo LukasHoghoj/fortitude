@@ -206,6 +206,11 @@ scratch, see the open questions.
   Tree-sitter then reuses the nodes outside the ranges that differ. How much that
   saves is to be measured, as nodes with errors aren't reused.
 
+- The style of lists broken over several lines: one item per line or filled lines,
+  and how they are indented. Until that is decided, `wrap.scm` has no rules for
+  the names in `public`, `private`, `external`, ... statements and the values of a
+  `case`, which are only broken at blanks as a last resort.
+
 ## Decided differences
 
 - Formatted ranges are indented like the code around them: like the closest
@@ -227,6 +232,8 @@ scratch, see the open questions.
   like the body. The current formatter only does so when formatting again.
 - The trailing comment of a statement with comments on its continued lines is also
   moved if the line is too long.
+- Lines are never broken at the `%` of a component or after `call`, even if they
+  remain too long. After a condition, a block `if` is the way to shorten the line.
 - `include` lines are never broken, as they can't be continued.
 - Comments on continued lines don't count towards the line length, as breaking
   the code before them doesn't make them fit.

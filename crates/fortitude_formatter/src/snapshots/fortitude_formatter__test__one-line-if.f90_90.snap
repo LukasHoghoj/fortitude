@@ -4,8 +4,7 @@ expression: formatted
 ---
 program one_line_if
   if (first_argument > second_argument .and. third_argument < fourth_argument) result_value = 1
-  if (first_argument > second_argument .and. third_argument < fourth_argument) call &
-    some_routine( &
+  if (first_argument > second_argument .and. third_argument < fourth_argument) call some_routine( &
     first_argument, &
     second_argument)
   if (first_argument > second_argument) result_value = &

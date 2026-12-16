@@ -1068,6 +1068,35 @@ C
         ");
     }
 
+    /// Lines are broken neither after 'call' nor at a '%', even if they are too long
+    #[test]
+    fn call_not_broken_before_name() {
+        let source = "\
+program p
+call object%a_long_component%a_long_procedure
+call object%a_long_component%a_long_procedure(a, b)
+if (a_condition) call a_procedure_with_a_long_name
+if (a_condition) call a_procedure_with_a_long_name(a, b)
+end program p
+";
+        let settings = FormatSettings {
+            line_length: 40,
+            ..FormatSettings::default()
+        };
+        assert_snapshot!(format_with(source, &settings), @"
+        program p
+          call object%a_long_component%a_long_procedure
+          call object%a_long_component%a_long_procedure( &
+            a, &
+            b)
+          if (a_condition) call a_procedure_with_a_long_name
+          if (a_condition) call a_procedure_with_a_long_name( &
+            a, &
+            b)
+        end program p
+        ");
+    }
+
     /// Breaking the code wouldn't make the comment fit
     #[test]
     fn long_comments_on_continued_lines() {

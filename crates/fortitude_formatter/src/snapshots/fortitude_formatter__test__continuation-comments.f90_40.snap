@@ -12,8 +12,7 @@ subroutine foo(a, b, c)
     c) ! trailing comment
   a = b + c ! not continued &
   x = 1
-  call &
-    a_long_subroutine_name(first_argument, second_argument, & ! first two
+  call a_long_subroutine_name(first_argument, second_argument, & ! first two
     third_argument) ! third
   print *, "a continued &
      &string", & ! comment after the string

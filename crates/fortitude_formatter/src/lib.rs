@@ -300,7 +300,8 @@ mod test {
         Ok(())
     }
 
-    /// With strings and comments split, no line exceeds the line length
+    /// With strings and comments split, no line exceeds the line length, except for
+    /// one with only a component of a derived type, which is never broken
     #[test_case(40)]
     #[test_case(60)]
     #[test_case(80)]
@@ -317,6 +318,7 @@ mod test {
         let too_long: Vec<&str> = formatted
             .lines()
             .filter(|line| line.len() > line_length)
+            .filter(|line| !line.contains('%') || line.trim_start().contains(' '))
             .collect();
         assert!(too_long.is_empty(), "lines too long: {too_long:#?}");
         Ok(())
