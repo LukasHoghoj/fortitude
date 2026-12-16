@@ -47,9 +47,26 @@
   "::" "," @break-after
 ) @root
 
+; Nested nodes matching the same rule are broken together, so operators have a rule
+; for each precedence: 'a + b * c' is first broken at the '+'
 (math_expression
   left: (_) @break-after
-  right: (_)
+  operator: (user_defined_operator)
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: ["+" "-"]
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: ["*" "/"]
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: "**"
 ) @root
 
 (output_item_list
@@ -58,7 +75,17 @@
 
 (logical_expression
   left: (_) @break-after
-  right: (_)
+  operator: [".eqv." ".neqv."]
+) @root
+
+(logical_expression
+  left: (_) @break-after
+  operator: ".or."
+) @root
+
+(logical_expression
+  left: (_) @break-after
+  operator: ".and."
 ) @root
 
 (concatenation_expression

@@ -66,10 +66,11 @@ contains
 
     variable = foo &
       + bar &
-      * (thing &
-        + (jaff &
-          + zang) &
-        - yeet) &
+        * (thing &
+          + (jaff &
+            + &
+            zang) &
+          - yeet) &
       + huff
 
     a = 1 + 2 / 3

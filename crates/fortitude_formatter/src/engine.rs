@@ -1097,6 +1097,53 @@ end program p
         ");
     }
 
+    /// Operators of the lowest precedence are broken first, and those within their
+    /// operands are indented further if they are broken too
+    #[test]
+    fn broken_by_precedence() {
+        let source = "\
+program p
+x = 1 + 2*3*4 + 5 - 6*7*8 + 9 + 1*2/3 + 4
+x = alpha*beta + gamma*delta*(epsilon + zeta) - theta/iota**2
+x = long_name_one*long_name_two*long_name_three + other
+x = a_matrix .times. b_matrix .times. c_matrix
+if (a == 1 .and. b == 2 .or. c == 3 .AND. d == 4 .or. .not. e) then
+end if
+end program p
+";
+        let settings = FormatSettings {
+            line_length: 40,
+            ..FormatSettings::default()
+        };
+        let formatted = format_with(source, &settings);
+        assert_eq!(format_with(&formatted, &settings), formatted);
+        assert_snapshot!(formatted, @"
+        program p
+          x = 1 &
+            + 2 * 3 * 4 &
+            + 5 &
+            - 6 * 7 * 8 &
+            + 9 &
+            + 1 * 2 / 3 &
+            + 4
+          x = alpha * beta &
+            + gamma * delta * (epsilon + zeta) &
+            - theta / iota**2
+          x = long_name_one &
+              * long_name_two &
+              * long_name_three &
+            + other
+          x = a_matrix &
+            .times. b_matrix &
+            .times. c_matrix
+          if (a == 1 .and. b == 2 &
+            .or. c == 3 .AND. d == 4 &
+            .or. .not. e) then
+          end if
+        end program p
+        ");
+    }
+
     /// Breaking the code wouldn't make the comment fit
     #[test]
     fn long_comments_on_continued_lines() {

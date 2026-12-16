@@ -210,6 +210,8 @@ scratch, see the open questions.
   and how they are indented. Until that is decided, `wrap.scm` has no rules for
   the names in `public`, `private`, `external`, ... statements and the values of a
   `case`, which are only broken at blanks as a last resort.
+- Whether the first operand of a broken expression stays after the `=` or `(`, as it
+  does now, or moves to a line of its own, so that all operands line up.
 
 ## Decided differences
 
@@ -232,6 +234,8 @@ scratch, see the open questions.
   like the body. The current formatter only does so when formatting again.
 - The trailing comment of a statement with comments on its continued lines is also
   moved if the line is too long.
+- Expressions are broken at the operators of the lowest precedence first, and only
+  within their operands if those are still too long.
 - Lines are never broken at the `%` of a component or after `call`, even if they
   remain too long. After a condition, a block `if` is the way to shorten the line.
 - `include` lines are never broken, as they can't be continued.

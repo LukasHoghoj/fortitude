@@ -275,12 +275,28 @@ impl Statement<'_, '_> {
         let lines = self.lines();
         let rows =
             |(first, last): (usize, usize)| (lines.tokens[first].0.row, lines.tokens[last].1.row);
-        let next_indent = |br: &Break| {
-            let row = match self.keeps_breaks {
-                true => 0,
-                false => lines.tokens[br.tokens.0].0.row,
+        let is_broken = |node: &Breakable| {
+            !node.breaks.is_empty() && node.breaks.iter().all(|br| self.ends_line(br.tokens.1))
+        };
+        // Number of broken nodes of another kind that `node` is the start of, such as
+        // the sum for 'a * b' in 'a * b + c'. It is indented further than them.
+        let outer_levels = |node: &Breakable| {
+            let mut levels = 0;
+            let mut inner = node;
+            while let Some(outer) = inner.parent.map(|i| &nodes[i])
+                && outer.tokens.0 == node.tokens.0
+            {
+                levels += usize::from(outer.pattern != inner.pattern && is_broken(outer));
+                inner = outer;
+            }
+            levels
+        };
+        let next_indent = |node: &Breakable, br: &Break| {
+            let (row, levels) = match self.keeps_breaks {
+                true => (0, 1),
+                false => (lines.tokens[br.tokens.0].0.row, 1 + outer_levels(node)),
             };
-            lines.indent(row) + settings.indent_width
+            lines.indent(row) + levels * settings.indent_width
         };
 
         let fits = |node: &Breakable, br: &Break| {
@@ -289,7 +305,7 @@ impl Statement<'_, '_> {
             let rest = lines.lines[position.row][position.column..].trim();
             start == end
                 && position.column + " &".len() <= line_length
-                && next_indent(br) + rest.len() <= line_length
+                && next_indent(node, br) + rest.len() <= line_length
         };
         let can_break: Vec<bool> = nodes
             .iter()
@@ -329,8 +345,8 @@ impl Statement<'_, '_> {
 
         let breaks: Vec<(usize, usize)> = selected
             .iter()
-            .flat_map(|&i| &nodes[i].breaks)
-            .map(|br| (br.tokens.1 + 1, next_indent(br)))
+            .flat_map(|&i| nodes[i].breaks.iter().map(move |br| (&nodes[i], br)))
+            .map(|(node, br)| (br.tokens.1 + 1, next_indent(node, br)))
             .collect();
         for (i, indent) in &breaks {
             self.break_gap(*i, *indent);

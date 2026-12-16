@@ -14,13 +14,11 @@ program one_line_if
     second_argument, &
     third_argument, &
     fourth)
-  if (first_argument > second_argument &
-    .and. third_argument < fourth_argument &
+  if (first_argument > second_argument .and. third_argument < fourth_argument &
     .or. flag) then
     x = 1
   end if
-  if (first_argument > second_argument &
-    .and. third_argument < fourth_argument &
+  if (first_argument > second_argument .and. third_argument < fourth_argument &
     .or. flag) then
   end if
 end program one_line_if
