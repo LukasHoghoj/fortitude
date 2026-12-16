@@ -221,5 +221,3 @@ difference in output is checked to be a bug in one of them.
 - The trailing comment of a statement with comments on its continued lines is also
   moved if the line is too long.
 - `include` lines are never broken, as they can't be continued.
-- Text the current formatter loses is kept: names of user-defined operators
-  (`2 .plus. 3` became `2..3`) and the letters in `implicit real (a-z)`.

@@ -15,6 +15,8 @@
 (binary_expression operator: ["+" "-"] @space.before @space.after)
 (logical_expression left: (_) operator: _ @space.before @space.after)
 (logical_expression . _ @space.after . (_) .)
+(user_defined_operator) @space.after
+(_ left: (_) operator: (user_defined_operator) @space.before)
 (relational_expression operator: _ @space.before @space.after)
 
 (assignment "=" @nospace.before @nospace.after)

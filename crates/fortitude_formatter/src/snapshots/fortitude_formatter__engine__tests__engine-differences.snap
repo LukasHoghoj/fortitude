@@ -1,6 +1,6 @@
 ---
 source: crates/fortitude_formatter/src/engine.rs
-expression: differences
+expression: differences(&settings())
 ---
 === comments-column0.f90
 @@ -6,15 +6,15 @@
