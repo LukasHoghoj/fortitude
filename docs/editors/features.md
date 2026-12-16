@@ -70,9 +70,9 @@ how fix safety works.
     [`format.preview`](settings.md#format_preview) editor setting.
 
 The server can format whole documents, or only the selected lines. When formatting a
-selection, it is widened to the whole statements on the selected lines. These are formatted as
-they are when formatting the whole document. If the code around them is indented differently,
-set [`indent-width`](../settings.md#format_indent-width) to match it.
+selection, it is widened to the whole statements on the selected lines. These are indented
+like the code around them, even if that differs from
+[`indent-width`](../settings.md#format_indent-width).
 
 The formatter settings are taken from the `[format]` section of your configuration file, so the
 indentation options of your editor are ignored.

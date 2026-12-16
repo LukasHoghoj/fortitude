@@ -27,6 +27,7 @@ pub fn format_edits(source: &str, settings: &FormatSettings) -> Vec<Edit> {
         &engine::parse(source),
         settings,
         std::slice::from_ref(&window),
+        false,
     )
 }
 

@@ -125,42 +125,13 @@ fn engine_query() -> &'static Query {
     &QUERY
 }
 
-/// Run the query, collecting the captures of each node within `window` or around
-/// it
-fn node_styles(tree: &Tree, source: &str, window: &Range<usize>) -> HashMap<usize, Style> {
-    let mut styles = HashMap::new();
+/// Run the query, collecting the captures of each node
+fn node_styles(tree: &Tree, source: &str) -> HashMap<usize, Style> {
+    let mut styles: HashMap<usize, Style> = HashMap::new();
     let mut cursor = QueryCursor::new();
-    if *window == (0..source.len()) {
-        collect_styles(&mut cursor, tree.root_node(), source, &mut styles);
-        return styles;
-    }
-    // For the nodes around the window, only what applies to themselves and their
-    // children is needed, not what is further within them
-    cursor.set_max_start_depth(Some(1));
-    for position in [window.start, window.end.saturating_sub(1)] {
-        let mut walk = tree.walk();
-        loop {
-            collect_styles(&mut cursor, walk.node(), source, &mut styles);
-            if walk.goto_first_child_for_byte(position).is_none() {
-                break;
-            }
-        }
-    }
-    cursor.set_max_start_depth(None);
-    cursor.set_byte_range(window.clone());
-    collect_styles(&mut cursor, tree.root_node(), source, &mut styles);
-    styles
-}
-
-fn collect_styles(
-    cursor: &mut QueryCursor,
-    node: Node,
-    source: &str,
-    styles: &mut HashMap<usize, Style>,
-) {
     let query = engine_query();
     let names = query.capture_names();
-    let mut matches = cursor.matches(query, node, source.as_bytes());
+    let mut matches = cursor.matches(query, tree.root_node(), source.as_bytes());
     while let Some(m) = matches.next() {
         for capture in m.captures {
             let style = styles.entry(capture.node.id()).or_default();
@@ -178,15 +149,15 @@ fn collect_styles(
             }
         }
     }
+    styles
 }
 
-/// Collects the tokens of a tree within `window`, in order
+/// Collects the tokens of a tree, in order
 struct Tokenizer<'a> {
     source: &'a str,
     styles: &'a HashMap<usize, Style>,
     /// The parts of the source in the tree
     variant: &'a Variant,
-    window: Range<usize>,
     tokens: Vec<Token>,
     /// The parts of the enclosing `@indent.begin` nodes which are indented
     blocks: Vec<Range<usize>>,
@@ -197,16 +168,14 @@ impl Tokenizer<'_> {
         self.styles.get(&node.id()).copied().unwrap_or_default()
     }
 
-    /// End of the last token, or start of the window
+    /// End of the last token
     fn end(&self) -> usize {
-        self.tokens
-            .last()
-            .map_or(self.window.start, |token| token.range.end)
+        self.tokens.last().map_or(0, |token| token.range.end)
     }
 
     fn visit(&mut self, node: Node) {
         // Also skips what is part of a directive line already
-        if node.end_byte() <= self.end() || self.window.end <= node.start_byte() {
+        if node.end_byte() <= self.end() {
             return;
         }
         let style = self.style(node);
@@ -244,10 +213,7 @@ impl Tokenizer<'_> {
         let is_code = |token: &&mut Token| {
             token.kind != TokenKind::Comment && token.range.start >= node.start_byte()
         };
-        // The first or last token of the node may not be in the window
-        if self.window.start <= node.start_byte()
-            && let Some(token) = tokens.iter_mut().find(is_code)
-        {
+        if let Some(token) = tokens.iter_mut().find(is_code) {
             token.space_before |= style.space_before;
             token.nospace_before |= style.nospace_before;
             token.single_line |= style.single_line;
@@ -255,9 +221,7 @@ impl Tokenizer<'_> {
                 token.level = token.level.saturating_sub(1);
             }
         }
-        if node.end_byte() <= self.window.end
-            && let Some(token) = tokens.iter_mut().rev().find(is_code)
-        {
+        if let Some(token) = tokens.iter_mut().rev().find(is_code) {
             token.space_after |= style.space_after;
             token.nospace_after |= style.nospace_after;
         }
@@ -279,7 +243,7 @@ impl Tokenizer<'_> {
         // Nodes may start within a directive line. Directives within an error
         // or a string are not part of it.
         let start = node.start_byte().max(self.end());
-        let mut keep_gap = node.start_byte() < self.window.start;
+        let mut keep_gap = false;
         for part in self.included(start..node.end_byte()) {
             // Errors may include the line break
             let text = &self.source[part.clone()];
@@ -320,7 +284,6 @@ impl Tokenizer<'_> {
     /// 'character c*4'. It is kept as tokens, so that gaps only contain
     /// whitespace and '&'.
     fn push_text_before(&mut self, start: usize) {
-        // A parse error may extend beyond the window
         if start <= self.end() {
             return;
         }
@@ -389,12 +352,15 @@ pub(crate) fn parse(source: &str) -> Tree {
 }
 
 /// The edits formatting the parts of `source` in `windows`, whose syntax tree is
-/// `tree`. Windows are in order, and consist of the whole lines of statements.
+/// `tree`. Windows are in order, and consist of the whole lines of statements. They
+/// are indented like the code around them if `match_indent`, and else from the first
+/// column.
 pub(crate) fn format_tree(
     source: &str,
     tree: &Tree,
     settings: &FormatSettings,
     windows: &[Range<usize>],
+    match_indent: bool,
 ) -> Vec<Edit> {
     let mut tree = tree.clone();
     let mut branches = None;
@@ -413,38 +379,91 @@ pub(crate) fn format_tree(
         }
     }
 
-    let mut edits = vec![];
-    for window in windows {
-        if let Some((tokens, trees)) = &branches {
-            edits.extend(layout(source, tokens.clone(), trees, settings, window));
-        } else {
-            let whole = Chunk {
-                range: 0..source.len(),
-                new: true,
+    let (tokens, trees) = branches.unwrap_or_else(|| {
+        let whole = Chunk {
+            range: 0..source.len(),
+            new: true,
+        };
+        (tree_tokens(source, &tree, &vec![whole]), vec![tree])
+    });
+    windows
+        .iter()
+        .flat_map(|window| {
+            let columns = match match_indent {
+                true => surrounding_columns(source, &tokens, windows, window, settings),
+                false => vec![],
             };
-            let tokens = tree_tokens(source, &tree, &vec![whole], window.clone());
-            let trees = std::slice::from_ref(&tree);
-            edits.extend(layout(source, tokens, trees, settings, window));
-        }
-    }
-    edits
+            layout(source, tokens.clone(), &trees, settings, window, &columns)
+        })
+        .collect()
 }
 
 /// The tokens of `tree`, which is that of the parts of `source` in `variant`
-fn tree_tokens(source: &str, tree: &Tree, variant: &Variant, window: Range<usize>) -> Vec<Token> {
-    let styles = node_styles(tree, source, &window);
-    let end = window.end;
+fn tree_tokens(source: &str, tree: &Tree, variant: &Variant) -> Vec<Token> {
+    let styles = node_styles(tree, source);
     let mut tokenizer = Tokenizer {
         source,
         styles: &styles,
         variant,
-        window,
         tokens: vec![],
         blocks: vec![],
     };
     tokenizer.visit(tree.root_node());
-    tokenizer.push_text_before(end);
+    tokenizer.push_text_before(source.len());
     tokenizer.tokens
+}
+
+/// The column that lines of each level of indentation start in, to match the code
+/// around `window`, one of the `windows` that are formatted.
+///
+/// That is the column of the closest statement of this level in the same block, or
+/// else a step further than the level outside of it. The step is the one of the
+/// closest level around it, if there is any.
+fn surrounding_columns(
+    source: &str,
+    tokens: &[Token],
+    windows: &[Range<usize>],
+    window: &Range<usize>,
+    settings: &FormatSettings,
+) -> Vec<usize> {
+    let (separations, _) = find_statements(source, tokens);
+    // The level and column of a token, if it starts a statement that isn't
+    // formatted. Those indented by tabs are skipped.
+    let line_start = |i: usize| {
+        let token = &tokens[i];
+        let start = token.range.start;
+        let indent = &source[source[..start].rfind('\n').map_or(0, |i| i + 1)..start];
+        (separations[i] == Separation::NewLine
+            && matches!(token.kind, TokenKind::Code | TokenKind::String)
+            && indent.chars().all(|c| c == ' ')
+            && !windows.iter().any(|window| window.contains(&start)))
+        .then_some((token.level, indent.len()))
+    };
+    let first = tokens.partition_point(|token| token.range.start < window.start);
+    let end = tokens.partition_point(|token| token.range.start < window.end);
+    let levels = tokens[first..end].iter().map(|token| token.level + 1).max();
+
+    let mut columns: Vec<usize> = vec![];
+    let mut step = settings.indent_width;
+    for level in 0..levels.unwrap_or_default() {
+        // Lines of a lower level are outside of the block
+        let closest = |mut lines: &mut dyn Iterator<Item = (usize, usize)>| {
+            (&mut lines)
+                .find(|line| line.0 <= level)
+                .filter(|line| line.0 == level)
+                .map(|line| line.1)
+        };
+        let outer = columns.last().copied();
+        let column = closest(&mut (0..first).rev().filter_map(line_start))
+            .or_else(|| closest(&mut (end..tokens.len()).filter_map(line_start)));
+        if let (Some(column), Some(outer)) = (column, outer)
+            && column > outer
+        {
+            step = column - outer;
+        }
+        columns.push(column.unwrap_or_else(|| outer.map_or(0, |outer| outer + step)));
+    }
+    columns
 }
 
 /// The tokens of `source` with the branches of conditionals parsed individually,
@@ -467,7 +486,7 @@ fn branch_tokens(source: &str, parsed: &str) -> Option<(Vec<Token>, Vec<Tree>)> 
         // Each token is taken from the first variant it is in
         let mut chunks = variant.iter().peekable();
         tokens.extend(
-            tree_tokens(source, &tree, variant, 0..source.len())
+            tree_tokens(source, &tree, variant)
                 .into_iter()
                 .filter(|token| {
                     while chunks
@@ -485,6 +504,64 @@ fn branch_tokens(source: &str, parsed: &str) -> Option<(Vec<Token>, Vec<Tree>)> 
     }
     tokens.sort_by_key(|token| token.range.start);
     Some((tokens, trees))
+}
+
+/// The range of the gap before token `i`
+fn token_gap(tokens: &[Token], i: usize) -> Range<usize> {
+    match i {
+        0 => 0..tokens[0].range.start,
+        _ => tokens[i - 1].range.end..tokens[i].range.start,
+    }
+}
+
+/// How each token is separated from the one before it, and the first token of its
+/// statement
+fn find_statements(source: &str, tokens: &[Token]) -> (Vec<Separation>, Vec<usize>) {
+    let mut separations = Vec::with_capacity(tokens.len());
+    // The first token of the statement of each token
+    let mut statements = Vec::with_capacity(tokens.len());
+    let mut statement = 0;
+    let mut continued = false;
+    // Whether the code before each open conditional is continued in it, and its
+    // statement
+    let mut conditionals = vec![];
+    for (i, token) in tokens.iter().enumerate() {
+        let text = &source[token_gap(tokens, i)];
+        let separation = match i {
+            0 => Separation::NewLine,
+            _ => separation(text, continued),
+        };
+        separations.push(separation);
+        if separation == Separation::NewLine && token.kind != TokenKind::Directive {
+            statement = i;
+        }
+        // Only comments and directives can be between the '&' and the rest of
+        // the statement
+        continued = match token.kind {
+            TokenKind::Comment => {
+                separation != Separation::NewLine && (continued || text.contains('&'))
+            }
+            TokenKind::Directive => separation == Separation::Continued,
+            TokenKind::Code | TokenKind::String | TokenKind::Label | TokenKind::Error => false,
+        };
+        // Each branch of a conditional continues the code before it
+        if token.kind == TokenKind::Directive {
+            match directive_kind(&source[token.range.clone()]) {
+                Some(Directive::If) => conditionals.push((continued, statement)),
+                Some(Directive::Else) => {
+                    if let Some(before) = conditionals.last() {
+                        (continued, statement) = *before;
+                    }
+                }
+                Some(Directive::EndIf) => {
+                    conditionals.pop();
+                }
+                _ => {}
+            }
+        }
+        statements.push(statement);
+    }
+    (separations, statements)
 }
 
 /// Whether each gap, the one at index `i` being before token `i`, is between
@@ -536,73 +613,31 @@ fn ends_with_blank_line(text: &str) -> bool {
     end.len() == text.len() || end.matches('\n').count() > 1
 }
 
-/// The edits formatting the lines of `window`. The tokens may be those of the whole
-/// source, or only those in the window.
+/// The edits formatting the lines of `window`. The tokens are those of the whole
+/// source. `columns` are those of the first levels of indentation, if they aren't
+/// multiples of the indentation width.
 fn layout(
     source: &str,
     mut tokens: Vec<Token>,
     trees: &[Tree],
     settings: &FormatSettings,
     window: &Range<usize>,
+    columns: &[usize],
 ) -> Vec<Edit> {
+    let indent_of = |level: usize| match columns.get(level) {
+        Some(column) => *column,
+        None => level * settings.indent_width,
+    };
     let indices = clip(source, &mut tokens, window);
     let tokens = tokens.as_slice();
     let blank_before = ends_with_blank_line(&source[..window.start]);
     let nothing_after = source[window.end..].trim().is_empty();
-    // The gap before each token
-    let whole_gap = |i: usize| match i {
-        0 => 0..tokens[0].range.start,
-        _ => tokens[i - 1].range.end..tokens[i].range.start,
-    };
-    // The same, but only what is in the window
+    // The gap before each token, but only what is in the window
     let gap = |i: usize| match i == indices.start {
         true => window.start..tokens[i].range.start,
-        false => whole_gap(i),
+        false => token_gap(tokens, i),
     };
-    let mut separations = Vec::with_capacity(tokens.len());
-    // The first token of the statement of each token
-    let mut statements = Vec::with_capacity(tokens.len());
-    let mut statement = 0;
-    let mut continued = false;
-    // Whether the code before each open conditional is continued in it, and its
-    // statement
-    let mut conditionals = vec![];
-    for (i, token) in tokens.iter().enumerate() {
-        let text = &source[whole_gap(i)];
-        let separation = match i {
-            0 => Separation::NewLine,
-            _ => separation(text, continued),
-        };
-        separations.push(separation);
-        if separation == Separation::NewLine && token.kind != TokenKind::Directive {
-            statement = i;
-        }
-        // Only comments and directives can be between the '&' and the rest of
-        // the statement
-        continued = match token.kind {
-            TokenKind::Comment => {
-                separation != Separation::NewLine && (continued || text.contains('&'))
-            }
-            TokenKind::Directive => separation == Separation::Continued,
-            TokenKind::Code | TokenKind::String | TokenKind::Label | TokenKind::Error => false,
-        };
-        // Each branch of a conditional continues the code before it
-        if token.kind == TokenKind::Directive {
-            match directive_kind(&source[token.range.clone()]) {
-                Some(Directive::If) => conditionals.push((continued, statement)),
-                Some(Directive::Else) => {
-                    if let Some(before) = conditionals.last() {
-                        (continued, statement) = *before;
-                    }
-                }
-                Some(Directive::EndIf) => {
-                    conditionals.pop();
-                }
-                _ => {}
-            }
-        }
-        statements.push(statement);
-    }
+    let (separations, statements) = find_statements(source, tokens);
     let kept = kept_breaks(tokens, &separations);
 
     let column = |token: &Token| {
@@ -615,11 +650,12 @@ fn layout(
             TokenKind::Directive => column(token),
             TokenKind::Comment if !settings.indent_col0_comments && column(token) == 0 => 0,
             // The indentation is that of the statement after the label
-            TokenKind::Label => tokens
-                .get(i + 1)
-                .map_or(token.level, |statement| statement.level.min(token.level))
-                .saturating_mul(settings.indent_width),
-            _ => token.level * settings.indent_width,
+            TokenKind::Label => indent_of(
+                tokens
+                    .get(i + 1)
+                    .map_or(token.level, |statement| statement.level.min(token.level)),
+            ),
+            _ => indent_of(token.level),
         }
     };
 
@@ -704,7 +740,7 @@ fn layout(
                 // After e.g. 'then', that is the indentation of the body
                 keeps_breaks: kept[start],
                 trailing_comment: (end - start > 1 && tokens[end - 1].kind == TokenKind::Comment)
-                    .then(|| tokens[end - 1].level * settings.indent_width),
+                    .then(|| indent_of(tokens[end - 1].level)),
             }
             .wrap(tree, source, settings);
         }

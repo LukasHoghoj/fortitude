@@ -834,8 +834,8 @@ pub struct FormatCommand {
     /// Only format the given lines of a single file, e.g. `--range 5-12`, or
     /// `--range 7` for one line. Lines are numbered from 1 and the range includes
     /// both ends. It is widened to the whole statements on these lines, which are
-    /// formatted as they are when formatting the whole file. Repeat the option to
-    /// format several ranges.
+    /// indented like the code around them. Repeat the option to format several
+    /// ranges.
     #[arg(long = "range", value_name = "START-END")]
     pub ranges: Vec<LineRange>,
     /// Enable preview mode; enables unstable formatting.

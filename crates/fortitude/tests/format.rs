@@ -375,7 +375,7 @@ fn format_several_ranges() -> anyhow::Result<()> {
         do i = 1, 3
             print *, i
           end do
-        x = 1
+          x = 1
     end program p
 
     ----- stderr -----

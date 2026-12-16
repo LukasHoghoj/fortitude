@@ -19,10 +19,10 @@ the comparisons with topiary and "the current formatter" below refer to.
    formatting depends on the region formatted, not on the size of the file.
 
 3. **Native range formatting.** Formatting a range only computes the
-   whitespace between the tokens in that range. The indentation at the start
-   comes from the tree (the indentation captures of the ancestors). No slices
-   wrapped in a fake module, no diffing, no guessing the indent width of the
-   source.
+   whitespace between the tokens in that range. The levels of indentation come
+   from the tree (the indentation captures of the ancestors), and their columns
+   from the code around the range. No slices wrapped in a fake module, and no
+   diffing.
 
 4. **Minimal edits.** The result is a list of edits to the gaps between
    tokens, so that unchanged code produces no edits. Whole-file formatting is
@@ -208,8 +208,9 @@ scratch, see the open questions.
 
 ## Decided differences
 
-- Formatted ranges are indented as in the formatted file, in the width of the
-  settings. The old formatter matched the indentation of the code before them.
+- Formatted ranges are indented like the code around them: like the closest
+  statement of the same level in the same block, or else a step further than the
+  block. Continuation lines are indented by the width of the settings.
 - A string continued without a `&` at the start of the next line isn't in the
   grammar. If the source has errors, it is parsed with the `&` and the line break
   replaced by blanks, which keeps all positions. The string itself is kept, where
