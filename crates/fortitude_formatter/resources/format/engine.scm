@@ -47,6 +47,7 @@
 (common_statement "common" @space.after)
 (namelist_statement "namelist" @space.after)
 (variable_group (name) . "/" @space.after)
+(common_statement (variable_group) @space.before)
 (data_value) @space.before
 
 ; What follows a closing bracket
@@ -72,6 +73,11 @@
  (language_binding)
  (block_label)
 ] @space.before
+
+; --- Line breaks (see also wrap.scm) ---
+
+; An include line can't be continued
+(include_statement) @single-line
 
 ; --- Indentation ---
 

@@ -127,6 +127,7 @@ The captures of the new engine:
   of block constructs.
 - `@verbatim`: nodes kept exactly as in the source (work-arounds for parse
   problems, such as `end block data`).
+- `@single-line`: statements that are never broken (`include`).
 - `wrap.scm` is unchanged: `@root`, `@break-after`, `@break-to-fit`,
   `@no-break`, `@no-split`.
 
@@ -176,9 +177,10 @@ code after a conditional is indented as following its first branch.
 5. Reuse the language server's tree, with incremental re-parsing.
 6. Remove topiary and the text passes it needed.
 
-Status: steps 1 and 2 are done (`engine.rs`, `branches.rs` and `engine.scm`, only
-built for tests), apart from the strings under [open questions](#open-questions).
-All differences to the current output are in the `engine-differences` snapshot.
+Status: steps 1 to 3 are done (`engine.rs`, `branches.rs`, `wrap.rs` and
+`engine.scm`, only built for tests), apart from the strings under
+[open questions](#open-questions). All differences to the current output are in
+the `engine-differences` and `engine-wrapping-differences` snapshots.
 
 The new engine sits next to the current one until it matches it. Every
 difference in output is checked to be a bug in one of them.
@@ -212,3 +214,12 @@ difference in output is checked to be a bug in one of them.
 - `selectcase (y)` and `selecttype (x)` are spaced like `select case (y)`.
 - A `;` at the end of a line is kept, as it is a token.
 - The `&` at the start of a continuation line is removed if it isn't needed.
+- A label before the `end` statement of a block is indented like the `end`
+  statement, not like the body.
+- A trailing comment after e.g. `then` that doesn't fit on the line is indented
+  like the body. The current formatter only does so when formatting again.
+- The trailing comment of a statement with comments on its continued lines is also
+  moved if the line is too long.
+- `include` lines are never broken, as they can't be continued.
+- Text the current formatter loses is kept: names of user-defined operators
+  (`2 .plus. 3` became `2..3`) and the letters in `implicit real (a-z)`.

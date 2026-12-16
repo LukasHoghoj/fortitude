@@ -7,11 +7,9 @@
 //! What follows from the source is decided here: where statements end, blank
 //! lines, and the blanks without which two tokens would read differently. The
 //! style choices are in `resources/format/engine.scm`.
-//!
-//! Not implemented yet: breaking long lines, and splitting strings
-//! and comments.
+//! Long lines are broken by `wrap.rs`.
 
-use std::{collections::HashMap, ops::Range, sync::LazyLock};
+use std::{borrow::Cow, collections::HashMap, ops::Range, sync::LazyLock};
 
 use fortitude_linter::settings::FormatSettings;
 use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, Tree};
@@ -19,10 +17,11 @@ use tree_sitter::{Node, Query, QueryCursor, StreamingIterator, Tree};
 use crate::{
     branches::{Branches, Chunk, Variant, directive_end, parse_variant},
     preprocessor::{Directive, directive_kind},
+    wrap::Statement,
 };
 
-/// Replace the text in `range`, the gap between two tokens or the blanks before
-/// a continuation line of a string, by `text`
+/// Replace the text in `range`, a gap between two tokens, or a string or comment
+/// which is split over several lines, by `text`
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Edit {
     pub(crate) range: Range<usize>,
@@ -44,6 +43,8 @@ struct Style {
     indent_end: bool,
     /// Kept exactly as in the source
     verbatim: bool,
+    /// Never broken over several lines
+    single_line: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,6 +57,8 @@ enum TokenKind {
     Comment,
     /// A whole preprocessor line, which keeps its column
     Directive,
+    /// A parse error, which is kept as it is
+    Error,
 }
 
 #[derive(Debug, Clone)]
@@ -72,6 +75,10 @@ struct Token {
     /// The gap before the token is kept, as both are in a node that is kept as
     /// in the source, but has a directive within it
     keep_gap: bool,
+    /// The line of the token isn't broken
+    single_line: bool,
+    /// Index of the tree the token is in
+    tree: usize,
 }
 
 impl Token {
@@ -85,6 +92,8 @@ impl Token {
             nospace_before: false,
             nospace_after: false,
             keep_gap: false,
+            single_line: false,
+            tree: 0,
         }
     }
 }
@@ -129,6 +138,7 @@ fn node_styles(tree: &Tree, source: &str) -> HashMap<usize, Style> {
                 "indent.branch" => style.indent_branch = true,
                 "indent.end" => style.indent_end = true,
                 "verbatim" => style.verbatim = true,
+                "single-line" => style.single_line = true,
                 name => unreachable!("unknown capture @{name}"),
             }
         }
@@ -199,6 +209,7 @@ impl Tokenizer<'_> {
         if let Some(token) = tokens.iter_mut().find(is_code) {
             token.space_before |= style.space_before;
             token.nospace_before |= style.nospace_before;
+            token.single_line |= style.single_line;
             if style.indent_branch {
                 token.level = token.level.saturating_sub(1);
             }
@@ -242,6 +253,7 @@ impl Tokenizer<'_> {
                 _ if starts_line && directive_kind(text).is_some() => {
                     (TokenKind::Directive, directive_end(self.source, start))
                 }
+                _ if node.is_error() => (TokenKind::Error, start + text.len()),
                 "comment" | "custom_directive" | "multiline_preproc_comment" => {
                     (TokenKind::Comment, start + text.len())
                 }
@@ -317,19 +329,19 @@ fn separation(text: &str, continued: bool) -> Separation {
 
 /// The edits formatting `source`, whose syntax tree is `tree`
 pub(crate) fn format_tree(source: &str, tree: &Tree, settings: &FormatSettings) -> Vec<Edit> {
-    let tokens = if tree.root_node().has_error() {
+    let branches = if tree.root_node().has_error() {
         branch_tokens(source)
     } else {
         None
     };
-    let tokens = tokens.unwrap_or_else(|| {
+    let (tokens, trees) = branches.unwrap_or_else(|| {
         let whole = Chunk {
             range: 0..source.len(),
             new: true,
         };
-        tree_tokens(source, tree, &vec![whole])
+        (tree_tokens(source, tree, &vec![whole]), vec![tree.clone()])
     });
-    layout(source, &tokens, settings)
+    layout(source, &tokens, &trees, settings)
 }
 
 /// The tokens of `tree`, which is that of the parts of `source` in `variant`
@@ -347,9 +359,10 @@ fn tree_tokens(source: &str, tree: &Tree, variant: &Variant) -> Vec<Token> {
     tokenizer.tokens
 }
 
-/// The tokens of `source` with the branches of conditionals parsed individually.
+/// The tokens of `source` with the branches of conditionals parsed individually,
+/// and the trees they are from.
 /// `None` if there are no directives, or if it can't be parsed.
-fn branch_tokens(source: &str) -> Option<Vec<Token>> {
+fn branch_tokens(source: &str) -> Option<(Vec<Token>, Vec<Tree>)> {
     let branches = Branches::new(source);
     if branches.directives.is_empty() {
         return None;
@@ -359,6 +372,7 @@ fn branch_tokens(source: &str) -> Option<Vec<Token>> {
         .iter()
         .map(|range| Token::new(range.clone(), TokenKind::Directive, 0))
         .collect();
+    let mut trees = vec![];
     for variant in branches.variants().iter().filter(|v| !v.is_empty()) {
         let tree = parse_variant(source, variant)?;
         // Each token is taken from the first variant it is in
@@ -372,11 +386,16 @@ fn branch_tokens(source: &str) -> Option<Vec<Token>> {
                         .is_some()
                     {}
                     chunks.peek().is_some_and(|chunk| chunk.new)
+                })
+                .map(|token| Token {
+                    tree: trees.len(),
+                    ..token
                 }),
         );
+        trees.push(tree);
     }
     tokens.sort_by_key(|token| token.range.start);
-    Some(tokens)
+    Some((tokens, trees))
 }
 
 /// Whether each gap, the one at index `i` being before token `i`, is between
@@ -401,16 +420,10 @@ fn kept_breaks(tokens: &[Token], separations: &[Separation]) -> Vec<bool> {
     kept
 }
 
-fn layout(source: &str, tokens: &[Token], settings: &FormatSettings) -> Vec<Edit> {
+fn layout(source: &str, tokens: &[Token], trees: &[Tree], settings: &FormatSettings) -> Vec<Edit> {
     let (Some(first), Some(last)) = (tokens.first(), tokens.last()) else {
         return vec![];
     };
-    let newline = if source.contains("\r\n") {
-        "\r\n"
-    } else {
-        "\n"
-    };
-
     // The gap before each token
     let gap = |i: usize| match i {
         0 => 0..first.range.start,
@@ -441,7 +454,7 @@ fn layout(source: &str, tokens: &[Token], settings: &FormatSettings) -> Vec<Edit
                 separation != Separation::NewLine && (continued || text.contains('&'))
             }
             TokenKind::Directive => separation == Separation::Continued,
-            TokenKind::Code | TokenKind::String | TokenKind::Label => false,
+            TokenKind::Code | TokenKind::String | TokenKind::Label | TokenKind::Error => false,
         };
         // Each branch of a conditional continues the code before it
         if token.kind == TokenKind::Directive {
@@ -480,27 +493,18 @@ fn layout(source: &str, tokens: &[Token], settings: &FormatSettings) -> Vec<Edit
         }
     };
 
-    let mut edits = vec![];
-    let mut add_edit = |range: Range<usize>, text: String| {
-        if source[range.clone()] != text {
-            edits.push(Edit { range, text });
-        }
-    };
-    for i in 0..tokens.len() {
+    // Line breaks are '\n' until the edits are created
+    let resolve_gap = |i: usize| -> Cow<str> {
         let text = &source[gap(i)];
         let next = &tokens[i];
-        let resolved = match separations[i] {
-            _ if next.keep_gap => continue,
+        match separations[i] {
+            _ if next.keep_gap => text.into(),
             Separation::NewLine => {
                 let breaks = match i {
                     0 => 0,
                     _ => text.matches('\n').count().min(2),
                 };
-                let indent = match next.kind {
-                    TokenKind::Label if settings.col0_labels => 0,
-                    _ => line_indent(i),
-                };
-                format!("{}{}", newline.repeat(breaks), " ".repeat(indent))
+                format!("{}{}", "\n".repeat(breaks), " ".repeat(line_indent(i))).into()
             }
             Separation::Continued if kept[i] => {
                 let ampersand = match tokens[i - 1].kind {
@@ -511,51 +515,120 @@ fn layout(source: &str, tokens: &[Token], settings: &FormatSettings) -> Vec<Edit
                     TokenKind::Directive => line_indent(i),
                     _ => line_indent(statements[i]) + settings.indent_width,
                 };
-                format!("{ampersand}{newline}{}", " ".repeat(indent))
+                format!("{ampersand}\n{}", " ".repeat(indent)).into()
             }
             _ if next.kind == TokenKind::Comment => {
-                if text.contains('&') { " & " } else { " " }.to_string()
+                if text.contains('&') { " & " } else { " " }.into()
             }
-            // The statement stays where it is if its label is moved to the first
-            // column
-            _ if settings.col0_labels
-                && tokens[i - 1].kind == TokenKind::Label
-                && statements[i] == i - 1 =>
-            {
-                let indent = line_indent(i - 1);
-                " ".repeat(indent.saturating_sub(tokens[i - 1].range.len()).max(1))
+            _ => blank(source, &tokens[i - 1], next, text).into(),
+        }
+    };
+    let mut gaps: Vec<Cow<str>> = (0..tokens.len()).map(resolve_gap).collect();
+    let mut texts: Vec<Cow<str>> = tokens
+        .iter()
+        .enumerate()
+        .map(|(i, token)| {
+            let text = &source[token.range.clone()];
+            if token.kind == TokenKind::String && text.contains('\n') {
+                let statement = statements[i];
+                let moved = (column(&tokens[statement]), line_indent(statement));
+                continued_string(text, moved, settings.split_strings).into()
+            } else {
+                text.into()
             }
-            _ => blank(source, &tokens[i - 1], next, text).to_string(),
-        };
-        add_edit(gap(i), resolved);
+        })
+        .collect();
 
-        if next.kind == TokenKind::String {
-            // Continuation lines keep their indentation relative to the statement
-            let before = column(&tokens[statements[i]]);
-            let after = line_indent(statements[i]);
-            for blanks in string_indents(source, next.range.clone()) {
-                let indent = after + blanks.len().saturating_sub(before);
-                add_edit(blanks, " ".repeat(indent));
+    let mut start = 0;
+    while start < tokens.len() {
+        let end = (start + 1..tokens.len())
+            .find(|&i| separations[i] == Separation::NewLine)
+            .unwrap_or(tokens.len());
+        let statement = &tokens[start..end];
+        // Statements with a directive or an error of several lines within them
+        // aren't wrapped
+        if let Some(tree) = trees.get(tokens[start].tree)
+            && !statement.iter().any(|token| match token.kind {
+                TokenKind::Directive => true,
+                TokenKind::Error => source[token.range.clone()].contains('\n'),
+                _ => token.single_line,
+            })
+        {
+            Statement {
+                texts: &mut texts[start..end],
+                gaps: &mut gaps[start..end],
+                ranges: statement.iter().map(|token| token.range.clone()).collect(),
+                // After e.g. 'then', that is the indentation of the body
+                trailing_comment: (end - start > 1 && tokens[end - 1].kind == TokenKind::Comment)
+                    .then(|| tokens[end - 1].level * settings.indent_width),
+            }
+            .wrap(tree, source, settings);
+        }
+        start = end;
+    }
+
+    if settings.col0_labels {
+        for i in 0..tokens.len() {
+            if tokens[i].kind == TokenKind::Label && statements[i] == i {
+                // The statement stays where it is
+                let indent = line_indent(i);
+                let breaks = gaps[i].len() - indent;
+                gaps[i] = gaps[i][..breaks].to_string().into();
+                if let Some(gap) = gaps.get_mut(i + 1) {
+                    let blanks = indent.saturating_sub(tokens[i].range.len()).max(1);
+                    *gap = " ".repeat(blanks).into();
+                }
             }
         }
     }
-    add_edit(last.range.end..source.len(), newline.to_string());
+
+    let crlf = source.contains("\r\n");
+    let mut edits = vec![];
+    let mut add_edit = |range: Range<usize>, text: &str| {
+        if source[range.clone()] == *text {
+            return;
+        }
+        let text = match crlf {
+            true => text.replace("\r\n", "\n").replace('\n', "\r\n"),
+            false => text.to_string(),
+        };
+        if source[range.clone()] != text {
+            edits.push(Edit { range, text });
+        }
+    };
+    for (i, token) in tokens.iter().enumerate() {
+        add_edit(gap(i), &gaps[i]);
+        add_edit(token.range.clone(), &texts[i]);
+    }
+    add_edit(last.range.end..source.len(), "\n");
     edits
 }
 
-/// The blanks before the '&' at the start of the continuation lines of the string
-/// in `range`. They aren't part of the string, unlike those of a line without '&'.
-fn string_indents(source: &str, range: Range<usize>) -> Vec<Range<usize>> {
-    source[range.clone()]
-        .match_indices('\n')
-        .filter_map(|(i, _)| {
-            let start = range.start + i + 1;
-            let line = &source[start..range.end];
-            let code = line.trim_start_matches([' ', '\t']);
-            code.starts_with('&')
-                .then(|| start..start + line.len() - code.len())
-        })
-        .collect()
+/// The text of a continued string whose statement is moved from one column to
+/// another. The continuation lines keep their indentation relative to the
+/// statement, or are joined if `join`. Only the blanks before a '&' at the start of
+/// a line can be changed, others are part of the string.
+fn continued_string(text: &str, moved: (usize, usize), join: bool) -> String {
+    let mut result = String::with_capacity(text.len());
+    for (i, line) in text.split('\n').enumerate() {
+        let line = line.trim_end_matches('\r');
+        let code = line.trim_start_matches([' ', '\t']);
+        if i == 0 {
+            result.push_str(line);
+        } else if !code.starts_with('&') {
+            result.push('\n');
+            result.push_str(line);
+        } else if join && result.trim_end().ends_with('&') {
+            result.truncate(result.trim_end().len() - 1);
+            result.push_str(&code[1..]);
+        } else {
+            let indent = moved.1 + (line.len() - code.len()).saturating_sub(moved.0);
+            result.push('\n');
+            result.push_str(&" ".repeat(indent));
+            result.push_str(code);
+        }
+    }
+    result
 }
 
 /// The gap `text` between two tokens of a statement, if they are on one line
@@ -601,7 +674,7 @@ mod tests {
     use super::{apply_edits, format_tree};
     use crate::{cached_formatter, format_source};
 
-    /// Long lines aren't broken yet
+    /// Without breaking long lines
     fn settings() -> FormatSettings {
         FormatSettings {
             line_length: 100_000,
@@ -639,26 +712,71 @@ mod tests {
             .collect()
     }
 
-    /// All differences to the output of the current formatter. Each of them
-    /// should be an improvement, or something that isn't implemented yet.
-    #[test]
-    fn differences_to_current_formatter() {
-        let settings = settings();
+    /// The output of both formatters, where it differs
+    fn differences(settings: &FormatSettings) -> String {
         let language = cached_formatter(settings.indent_width);
         let mut differences = String::new();
         for (name, source) in fixtures() {
-            let current = format_source(&source, &language, &settings)
+            let current = format_source(&source, &language, settings)
                 .unwrap()
                 .join("\n")
                 + "\n";
-            let new = format(&source);
+            let new = format_with(&source, settings);
             if current != new {
                 let diff = TextDiff::from_lines(&current, &new);
                 let diff = diff.unified_diff().context_radius(1).to_string();
                 differences.push_str(&format!("=== {name}\n{diff}\n"));
             }
         }
-        assert_snapshot!("engine-differences", differences);
+        differences
+    }
+
+    /// All differences to the output of the current formatter. Each of them
+    /// should be an improvement, or something that isn't implemented yet.
+    #[test]
+    fn differences_to_current_formatter() {
+        assert_snapshot!("engine-differences", differences(&settings()));
+    }
+
+    fn wrap_settings() -> Vec<FormatSettings> {
+        let mut result = vec![];
+        for line_length in [20, 40, 60, 72, 100] {
+            for split in [false, true] {
+                result.push(FormatSettings {
+                    line_length,
+                    split_comments: split,
+                    split_strings: split,
+                    ..FormatSettings::default()
+                });
+            }
+        }
+        result
+    }
+
+    /// The same for long lines, without the differences there are anyway
+    #[test]
+    fn wrapping_differences_to_current_formatter() {
+        let mut result = String::new();
+        for settings in wrap_settings() {
+            result.push_str(&format!(
+                "##### {}, split: {}\n{}",
+                settings.line_length,
+                settings.split_strings,
+                differences(&settings)
+            ));
+        }
+        assert_snapshot!("engine-wrapping-differences", result);
+    }
+
+    #[test]
+    fn wrapping_idempotent() {
+        for settings in wrap_settings() {
+            for (name, source) in fixtures() {
+                let formatted = format_with(&source, &settings);
+                let name = format!("{name} ({})", settings.line_length);
+                assert_unchanged(&name, &formatted, &format_with(&formatted, &settings));
+            }
+        }
     }
 
     #[test]
@@ -864,5 +982,30 @@ end subroutine
             );
             assert_unchanged("labels-column0.f90", &new, &format_with(&new, &settings));
         }
+    }
+
+    #[test]
+    fn include_lines_not_broken() {
+        let settings = FormatSettings {
+            line_length: 20,
+            split_strings: true,
+            ..settings()
+        };
+        let source = "program p\n  include \"a_long_file_name.inc\"\nend program\n";
+        assert_eq!(format_with(source, &settings), source);
+    }
+
+    /// Text without a leaf node of its own in the tree
+    #[test]
+    fn text_without_nodes_kept() {
+        let source = "\
+subroutine s
+  implicit real (a-z)
+  character c*4
+  common /c1/ i, j /c2/ x
+  x = 2 .plus. 3
+end subroutine
+";
+        assert_eq!(format(source), source);
     }
 }

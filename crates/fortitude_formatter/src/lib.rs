@@ -10,6 +10,8 @@ mod labels;
 mod preprocessor;
 mod range;
 mod split;
+#[cfg(test)]
+mod wrap;
 
 use std::{
     cmp::Ordering,

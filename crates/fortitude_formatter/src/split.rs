@@ -47,7 +47,11 @@ fn string_contents(line: &str, in_string: Option<char>) -> Vec<Option<char>> {
 /// be continued on the next line ('...&' / '&...'), with the first part
 /// `line[..pos]` not longer than `max_pos`. Prefer splitting after
 /// whitespace, unless that leaves less than half of the line.
-fn find_string_split(line: &str, max_pos: usize, in_string: Option<char>) -> Option<usize> {
+pub(crate) fn find_string_split(
+    line: &str,
+    max_pos: usize,
+    in_string: Option<char>,
+) -> Option<usize> {
     let states = string_contents(line, in_string);
     let bytes = line.as_bytes();
     let min_pos = indent_of(line) + 1;
@@ -100,7 +104,7 @@ pub(crate) fn split_long_strings(lines: &mut Vec<String>, line_length: usize, in
 /// `line` can be broken, so that the first part followed by ' &' is not longer
 /// than `line_length`. The part after the break must contain code, and the
 /// blank must be `allowed`.
-fn find_blank_split(
+pub(crate) fn find_blank_split(
     line: &str,
     line_length: usize,
     in_string: Option<char>,
@@ -205,7 +209,7 @@ fn is_unsplittable_comment(comment: &str) -> bool {
 /// `line_length`. The comment marker (e.g. '! ', '!> ') is repeated on every
 /// part, and the indentation kept. Returns None if the comment must not or
 /// can't be split.
-fn split_comment(line: &str, line_length: usize) -> Option<Vec<String>> {
+pub(crate) fn split_comment(line: &str, line_length: usize) -> Option<Vec<String>> {
     let indent = &line[..indent_of(line)];
     let comment = line.trim();
     if is_unsplittable_comment(comment) {
