@@ -1,13 +1,10 @@
 //! Access to the Fortitude formatter for the LSP
 
-use fortitude_formatter::{cached_formatter, format_lines, format_text};
-use ruff_source_file::LineIndex;
+use fortitude_formatter::{Edit, format_edits, format_lines};
 use ruff_text_size::{TextRange, TextSize};
 
 use crate::{
-    PositionEncoding,
-    edit::{Replacement, ToRangeExt},
-    resolve::is_document_excluded_for_formatting,
+    PositionEncoding, edit::ToRangeExt, resolve::is_document_excluded_for_formatting,
     session::DocumentQuery,
 };
 
@@ -21,21 +18,9 @@ pub(crate) fn format(
         return Ok(None);
     }
 
-    let document = query.as_single_document();
-    let source = document.contents();
-    let settings = &query.settings().format;
-    let language = cached_formatter(settings.indent_width);
-    let formatted = format_text(source, &language, settings).map_err(formatter_error)?;
-    if formatted == source {
-        return Ok(None);
-    }
-
-    Ok(Some(vec![minimal_edit(
-        source,
-        document.index(),
-        &formatted,
-        encoding,
-    )]))
+    let source = query.as_single_document().contents();
+    let edits = format_edits(source, &query.settings().format);
+    text_edits(query, edits, encoding)
 }
 
 /// Format the statements on the lines of `range`, returning the edits to apply
@@ -50,31 +35,37 @@ pub(crate) fn format_range(
         return Ok(None);
     }
 
-    let document = query.as_single_document();
-    let source = document.contents();
+    let source = query.as_single_document().contents();
+    let lines = range_lines(range);
     let settings = &query.settings().format;
-    let language = cached_formatter(settings.indent_width);
-    let edits = format_lines(source, &language, settings, &[range_lines(range)])
-        .map_err(formatter_error)?;
+    let edits = format_lines(source, settings, std::slice::from_ref(&lines));
+    text_edits(query, edits, encoding)
+}
+
+/// The edits of the formatter as edits of the document, `None` if there are none
+fn text_edits(
+    query: &DocumentQuery,
+    edits: Vec<Edit>,
+    encoding: PositionEncoding,
+) -> crate::Result<Option<Vec<lsp_types::TextEdit>>> {
     if edits.is_empty() {
         return Ok(None);
     }
-
-    Ok(Some(
-        edits
-            .into_iter()
-            .map(|edit| {
-                let range = TextRange::new(
-                    TextSize::try_from(edit.source_range.start)?,
-                    TextSize::try_from(edit.source_range.end)?,
-                );
-                Ok(lsp_types::TextEdit {
-                    range: range.to_range(source, document.index(), encoding),
-                    new_text: edit.new_text,
-                })
+    let document = query.as_single_document();
+    edits
+        .into_iter()
+        .map(|edit| {
+            let range = TextRange::new(
+                TextSize::try_from(edit.range.start)?,
+                TextSize::try_from(edit.range.end)?,
+            );
+            Ok(lsp_types::TextEdit {
+                range: range.to_range(document.contents(), document.index(), encoding),
+                new_text: edit.text,
             })
-            .collect::<crate::Result<_>>()?,
-    ))
+        })
+        .collect::<crate::Result<_>>()
+        .map(Some)
 }
 
 fn is_excluded(query: &DocumentQuery) -> bool {
@@ -83,11 +74,6 @@ fn is_excluded(query: &DocumentQuery) -> bool {
         &query.settings().file_resolver,
         query.text_document_language_id(),
     )
-}
-
-/// `FormatterError` can't be sent between threads, so only keep its message
-fn formatter_error(err: impl std::fmt::Display) -> anyhow::Error {
-    anyhow::anyhow!("Failed to format document: {err}")
 }
 
 /// The lines touched by `range`, numbered from 0. A range ending at the start
@@ -102,63 +88,11 @@ fn range_lines(range: lsp_types::Range) -> std::ops::Range<usize> {
     start..end
 }
 
-/// A single edit replacing the lines of `source` that differ from `formatted`
-fn minimal_edit(
-    source: &str,
-    source_index: &LineIndex,
-    formatted: &str,
-    encoding: PositionEncoding,
-) -> lsp_types::TextEdit {
-    let formatted_index = LineIndex::from_source_text(formatted);
-    let Replacement {
-        source_range,
-        modified_range,
-    } = Replacement::between(
-        source,
-        source_index.line_starts(),
-        formatted,
-        formatted_index.line_starts(),
-    );
-    lsp_types::TextEdit {
-        range: source_range.to_range(source, source_index, encoding),
-        new_text: formatted[modified_range].to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use lsp_types::{Position, Range};
-    use ruff_source_file::LineIndex;
 
-    use super::{minimal_edit, range_lines};
-    use crate::PositionEncoding;
-
-    #[test]
-    fn edit_only_covers_changed_lines() {
-        let source = "program p
-  integer :: i
-  do i = 1, 3
-print *, i
-  end do
-end program p
-";
-        let formatted = "program p
-  integer :: i
-  do i = 1, 3
-    print *, i
-  end do
-end program p
-";
-        let edit = minimal_edit(
-            source,
-            &LineIndex::from_source_text(source),
-            formatted,
-            PositionEncoding::UTF16,
-        );
-        assert_eq!(edit.range.start, Position::new(3, 0));
-        assert_eq!(edit.range.end, Position::new(4, 0));
-        assert_eq!(edit.new_text, "    print *, i\n");
-    }
+    use super::range_lines;
 
     #[test]
     fn lines_of_range() {

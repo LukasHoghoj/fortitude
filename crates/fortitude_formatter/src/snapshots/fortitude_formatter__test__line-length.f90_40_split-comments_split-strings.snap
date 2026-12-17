@@ -38,13 +38,12 @@ contains
     character(len = :), allocatable :: &
       text
     result_value = first_argument &
-      * second_argument &
-      + third_argument &
-      * fourth &
+        * second_argument &
+      + third_argument * fourth &
       - 1
     flag = first_argument > &
       second_argument &
-      .and. third_argument < fourth &
+        .and. third_argument < fourth &
       .or. flag
     if (first_argument > &
       second_argument &
@@ -71,10 +70,8 @@ contains
       first_argument, &
       second_argument, &
       third_argument]
-    result_value = a_type_variable% &
-      first_component% &
-      second_component% &
-      third_component
+    result_value = &
+      a_type_variable%first_component%second_component%third_component
     result_value = first_argument
     ! a trailing comment that makes this
     ! line too long
@@ -90,7 +87,7 @@ contains
     allocate( &
       an_allocatable_array_variable( &
         first_argument &
-          * second_argument &
+            * second_argument &
           + 1))
   end subroutine a_subroutine
   function &

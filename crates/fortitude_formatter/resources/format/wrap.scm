@@ -4,6 +4,8 @@
 ; at blanks within or next to them either, even if the line remains too long
 (assignment_statement left: (_) @no-break @no-split)
 (pointer_association_statement . (_) @no-break @no-split)
+; nor after 'call', which hardly makes the line shorter
+(subroutine_call "call" @no-split)
 ; nor within the condition of a one-line if statement: one whose condition is
 ; followed by a single statement, and no 'end if'. Nor is it broken right
 ; after the condition, which is misleading (C152)
@@ -45,9 +47,26 @@
   "::" "," @break-after
 ) @root
 
+; Nested nodes matching the same rule are broken together, so operators have a rule
+; for each precedence: 'a + b * c' is first broken at the '+'
 (math_expression
   left: (_) @break-after
-  right: (_)
+  operator: (user_defined_operator)
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: ["+" "-"]
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: ["*" "/"]
+) @root
+
+(math_expression
+  left: (_) @break-after
+  operator: "**"
 ) @root
 
 (output_item_list
@@ -56,7 +75,17 @@
 
 (logical_expression
   left: (_) @break-after
-  right: (_)
+  operator: [".eqv." ".neqv."]
+) @root
+
+(logical_expression
+  left: (_) @break-after
+  operator: ".or."
+) @root
+
+(logical_expression
+  left: (_) @break-after
+  operator: ".and."
 ) @root
 
 (concatenation_expression
@@ -65,10 +94,6 @@
 
 (array_literal
   ["[" "(/" ","] @break-after
-) @root
-
-(derived_type_member_expression
-  "%" @break-after
 ) @root
 
 (allocate_statement

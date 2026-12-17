@@ -3,9 +3,7 @@ use std::{
     process::ExitCode,
 };
 
-use fortitude_formatter::{
-    cached_formatter, format_file, format_file_in_place, format_text_or_lines,
-};
+use fortitude_formatter::{format_file, format_file_in_place, format_text_or_lines};
 use fortitude_linter::settings::PreviewMode;
 use fortitude_workspace::resolver::fortran_files_in_path;
 
@@ -15,6 +13,7 @@ use crate::resolve;
 use crate::stdin::read_from_stdin;
 
 use anyhow::Result;
+use log::debug;
 
 /// Run the formatter over a whole project
 ///
@@ -46,31 +45,15 @@ risks."
         return Ok(ExitCode::SUCCESS);
     }
 
-    let language = cached_formatter(settings.format.indent_width);
-
     let lines: Vec<_> = cli.ranges.iter().map(|range| range.to_indices()).collect();
     let lines = (!lines.is_empty()).then_some(lines.as_slice());
 
     if is_stdin {
         let source = read_from_stdin()?;
         let mut stdout = std::io::stdout().lock();
-        return match format_text_or_lines(&source, &language, &settings.format, lines) {
-            Ok(formatted) => {
-                stdout.write_all(formatted.as_bytes())?;
-                Ok(ExitCode::SUCCESS)
-            }
-            Err(err) => {
-                // Write the input back unchanged, in case it's replacing the
-                // contents of an editor buffer
-                stdout.write_all(source.as_bytes())?;
-                let name = cli
-                    .stdin_filename
-                    .as_deref()
-                    .unwrap_or(std::path::Path::new("-"));
-                eprintln!("Formatter error in {}: {err}", name.display());
-                Ok(ExitCode::FAILURE)
-            }
-        };
+        let formatted = format_text_or_lines(&source, &settings.format, lines);
+        stdout.write_all(formatted.as_bytes())?;
+        return Ok(ExitCode::SUCCESS);
     }
 
     let files = resolve_default_files(cli.files, false);
@@ -101,8 +84,9 @@ risks."
     let mut stdout = BufWriter::new(std::io::stdout());
 
     for file in &files {
+        debug!("Formatting {}", file.display());
         let result = if cli.in_place {
-            format_file_in_place(file, &language, &settings.format, lines).map(|was_changed| {
+            format_file_in_place(file, &settings.format, lines).map(|was_changed| {
                 if was_changed {
                     changed += 1;
                 } else {
@@ -114,7 +98,7 @@ risks."
             if files.len() > 1 {
                 writeln!(stdout, "formatting {file:?}")?;
             }
-            format_file(file, &language, &settings.format, lines, &mut stdout)
+            format_file(file, &settings.format, lines, &mut stdout)
         };
 
         if let Err(err) = result {

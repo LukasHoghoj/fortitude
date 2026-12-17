@@ -1,7 +1,6 @@
 ---
 source: crates/fortitude_formatter/src/lib.rs
 expression: formatted
-snapshot_kind: text
 ---
 module m
 #ifdef MPI
@@ -53,9 +52,9 @@ contains
       integer :: a, b, c
       call baz(a, &
 #ifdef X
-        b, &
+         b, &
 #endif
-        c)
+         c)
 #if defined(Y)
 #  ifdef Z
       a = 1

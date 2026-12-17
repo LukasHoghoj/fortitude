@@ -1,7 +1,7 @@
 ---
-source: crates/fortitude_linter/src/format.rs
+source: crates/fortitude_formatter/src/lib.rs
 expression: string
 ---
-interface assignment (=)
+interface assignment(=)
   module procedure int_equals_char
-end interface assignment (=)
+end interface assignment(=)
